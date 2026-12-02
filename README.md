@@ -98,32 +98,37 @@ sau đó chạy `docker compose -f docker-compose.yml -f docker-compose.home-cre
 
 ### Cách 2: Chạy Local độc lập (dành cho phát triển & kiểm thử)
 
-Tạo môi trường và chuẩn bị artifact theo mục 7. Chạy từng dịch vụ trong một terminal, bắt đầu từ gốc repo.
-
-#### 1. ML Service
 ```powershell
-cd ml-service
-& ../.venv/Scripts/python.exe -m uvicorn app.main:app --port 8001
+.\start-local.ps1
+.\stop-local.ps1
 ```
 
-#### 2. Backend
+Chạy từ gốc repo. Script mở Frontend tại [localhost:5173](http://localhost:5173)
+sau khi xác nhận Backend tại [127.0.0.1:18000](http://127.0.0.1:18000/health) và
+ML Service tại [127.0.0.1:18001](http://127.0.0.1:18001/health) đã sẵn sàng.
+Các cổng này cho phép chạy NVTM song song với NLCN. Có thể dùng
+`-BackendPort 8000 -MLPort 8001` nếu cả hai cổng đó đang trống,
+hoặc thêm `-NoBrowser` để khởi động trong terminal.
+
+Script dùng SQLite riêng tại `backend/credit_risk_demo.db` và mô hình đã kích hoạt
+trong `reports/ml-artifacts/active_model.json`. Dữ liệu và mô hình được giữ lại
+qua các lần chạy. Nhật ký dịch vụ nằm ở `reports/local-runtime/`.
+
+Khi thiết lập trên máy mới, chuẩn bị `.venv` và artifact theo mục 7, chạy
+`npm ci` trong `frontend`, rồi nhập dữ liệu một lần. Từ gốc repo, với CSV ở
+thư mục cạnh repo và đã sao lưu SQLite hiện có nếu cần:
+
 ```powershell
-cd backend
-# Mặc định sử dụng SQLite tại ./credit_risk_demo.db
-& ../.venv/Scripts/python.exe -m uvicorn app.main:app --port 8000
+$previousDatabaseUrl = $env:DATABASE_URL
+Push-Location backend
+try {
+    $env:DATABASE_URL = 'sqlite:///' + ((Join-Path $PWD.Path 'credit_risk_demo.db').Replace('\', '/'))
+    & ../.venv/Scripts/python.exe -m app.import_home_credit --csv ../../home-credit-default-risk/application_train.csv
+} finally {
+    $env:DATABASE_URL = $previousDatabaseUrl
+    Pop-Location
+}
 ```
-
-#### 3. Frontend
-```bash
-cd frontend
-npm ci
-npm run dev
-# Mở trình duyệt tại http://localhost:5173
-```
-
-Frontend Vite gọi backend local tại `http://127.0.0.1:8000`. Backend local gọi ML
-Service tại `http://127.0.0.1:8001`. Nếu Docker hoặc WSL cũng đang phục vụ các
-cổng này, dùng địa chỉ IPv4 trên để kiểm tra đúng dịch vụ local.
 
 ---
 
