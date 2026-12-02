@@ -3,7 +3,7 @@ import { ErrorState, FormField } from "./UI";
 import { useCreditCaseForm } from "../hooks/useCreditCaseForm";
 import type { HomeCreditContract } from "../types";
 import type { CreditCase, CasePrediction } from "../creditTypes";
-import { creditHints, creditLabel } from "../utils/creditLabels";
+import { creditHints, creditLabel, creditValueLabel, homeCreditAmountNote, unknownEmploymentDays } from "../utils/creditLabels";
 export function CreditCaseForm({
   record,
   onSaved,
@@ -104,11 +104,9 @@ export function CreditCaseForm({
                 clearField("amount-confirmation");
               }}
             />
-            <span>
-              Tôi xác nhận số tiền dùng đơn vị của hồ sơ Home Credit gốc, không
-              mặc định là đồng Việt Nam.
-            </span>
+            <span>Tôi xác nhận đã nhập số tiền theo dữ liệu gốc Home Credit.</span>
           </label>
+          <p className="mt-2 text-sm text-muted">{homeCreditAmountNote}</p>
         </div>
       </fieldset>
       {error && (
@@ -159,9 +157,10 @@ function CreditFields({
   return (
     <div className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
       {Object.entries(contract.features).map(([key, spec]) => {
-        const hint = [creditHints[key], spec.unit && `Đơn vị: ${spec.unit}`]
-          .filter(Boolean)
-          .join(" · ");
+        const hint = creditHints[key];
+        const sourceEmploymentUnknown =
+          key === "DAYS_EMPLOYED" && Number(values[key]) === unknownEmploymentDays;
+        const isUnknown = !!unknown[key] || sourceEmploymentUnknown;
         const describedBy =
           [hint && key + "-hint", fieldErrors[key] && key + "-error"]
             .filter(Boolean)
@@ -169,9 +168,9 @@ function CreditFields({
         const common = {
           id: key,
           className: "input",
-          required: !unknown[key],
-          disabled: busy || !!unknown[key],
-          value: values[key] || "",
+          required: !isUnknown,
+          disabled: busy || isUnknown,
+          value: sourceEmploymentUnknown ? "" : values[key] || "",
           "aria-invalid": !!fieldErrors[key],
           "aria-describedby": describedBy,
           onChange: (
@@ -194,14 +193,14 @@ function CreditFields({
           >
             {spec.choices ? (
               <select {...common}>
-                <option value="">Chọn thông tin thực tế</option>
+                <option value="">Chọn {creditLabel(key, spec.label).toLowerCase()}</option>
                 {values[key] && !spec.choices.includes(values[key]) && (
                   <option value={values[key]}>
-                    {values[key]} (giá trị nguồn)
+                    {creditValueLabel(key, values[key])}
                   </option>
                 )}
                 {spec.choices.map((value) => (
-                  <option key={value}>{value}</option>
+                  <option key={value} value={value}>{creditValueLabel(key, value)}</option>
                 ))}
               </select>
             ) : (
@@ -215,8 +214,11 @@ function CreditFields({
               <label className="flex min-h-11 items-center gap-2 text-sm text-muted">
                 <input
                   type="checkbox"
-                  checked={!!unknown[key]}
+                  checked={isUnknown}
                   onChange={(event) => {
+                    if (sourceEmploymentUnknown) {
+                      setValues((previous) => ({ ...previous, [key]: "" }));
+                    }
                     setUnknown((previous) => ({
                       ...previous,
                       [key]: event.target.checked,

@@ -13,6 +13,7 @@ import {
 } from "../components/UI";
 import { useReadRequest } from "../hooks/useReadRequest";
 import { pct } from "../utils/format";
+import { modelLabels } from "../utils/creditLabels";
 import type { CasePrediction } from "../creditTypes";
 import type { Paginated } from "../types";
 export function CreditCaseHistoryPage() {
@@ -128,7 +129,10 @@ export function CreditCaseHistoryPage() {
                           <td className="font-semibold tabular-nums">
                             {pct(item.payment_difficulty_probability)}
                           </td>
-                          <td>{item.model_version}</td>
+                          <td>
+                            {modelLabels[item.algorithm] ?? item.algorithm}
+                            <p className="mt-1 text-xs text-muted">{item.model_version}</p>
+                          </td>
                           <td>
                             <button
                               type="button"

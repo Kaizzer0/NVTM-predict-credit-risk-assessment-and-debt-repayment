@@ -10,6 +10,7 @@ import {
   SearchInput,
 } from "../components/UI";
 import type { User } from "../types";
+import { roleLabels } from "../utils/creditLabels";
 export function UsersPage() {
   const {
     validation,
@@ -102,7 +103,7 @@ export function UsersPage() {
           <div>
             <h2>Tạo tài khoản nhân viên</h2>
             <p className="mt-2 field-hint">
-              Tài khoản mới có vai trò OFFICER. Không thể tạo thêm Admin.
+              Tài khoản mới được cấp vai trò Cán bộ tín dụng.
             </p>
           </div>
           <fieldset className="min-w-0 space-y-4" disabled={creating}>
@@ -205,7 +206,7 @@ function UsersTable({
                 </p>
               </td>
               <td>
-                <span className="badge">{user.role}</span>
+                <span className="badge">{roleLabels[user.role] ?? user.role}</span>
               </td>
               <td>
                 <span
@@ -218,7 +219,7 @@ function UsersTable({
               </td>
               <td>
                 {user.role === "ADMIN" ? (
-                  <span className="text-xs text-muted">Admin được bảo vệ</span>
+                  <span className="text-xs text-muted">Được bảo vệ</span>
                 ) : user.role === "OFFICER" ? (
                   <button
                     type="button"

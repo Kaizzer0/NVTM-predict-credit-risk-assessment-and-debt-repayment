@@ -13,6 +13,7 @@ import {
 } from "../components/UI";
 import { useReadRequest } from "../hooks/useReadRequest";
 import { pct } from "../utils/format";
+import { creditValueLabel } from "../utils/creditLabels";
 import type { Paginated } from "../types";
 import type { CreditCase } from "../creditTypes";
 export function CreditCaseListPage({
@@ -71,7 +72,7 @@ export function CreditCaseListPage({
         description={
           customers
             ? "Tra cứu thông tin khách hàng Home Credit đã ẩn danh. Dữ liệu nguồn không công bố họ tên thật."
-            : "Theo dõi hồ sơ vay và kết quả dự đoán mới nhất. Lọc hồ sơ chưa được đánh giá hoặc cần đánh giá lại."
+            : "Theo dõi kết quả mới nhất và lọc hồ sơ theo trạng thái dự đoán."
         }
       >
         {canWrite && (
@@ -114,7 +115,7 @@ export function CreditCaseListPage({
                 value={status}
                 onChange={(event) => setStatus(event.target.value)}
               >
-                <option value="">Mọi trạng thái</option>
+                <option value="">Tất cả trạng thái</option>
                 <option value="true">Đã có dự đoán</option>
                 <option value="false">Chưa dự đoán</option>
               </select>
@@ -182,7 +183,12 @@ function CreditCaseTable({
         <thead>
           <tr>
             <th scope="col">Khách hàng / hồ sơ</th>
-            <th scope="col">Số tiền (thang HC)</th>
+            <th scope="col">
+              Số tiền vay
+              <span className="block font-normal normal-case text-muted">
+                Home Credit · Tiền tệ chưa công bố
+              </span>
+            </th>
             <th scope="col">Loại hợp đồng</th>
             <th scope="col">
               {customers ? "Nghề nghiệp" : "Kết quả mới nhất"}
@@ -205,12 +211,12 @@ function CreditCaseTable({
                 </p>
               </td>
               <td className="tabular-nums">
-                {Number(item.inputs_json.AMT_CREDIT).toLocaleString("vi-VN")}
+                {creditValueLabel("AMT_CREDIT", item.inputs_json.AMT_CREDIT)}
               </td>
-              <td>{item.inputs_json.NAME_CONTRACT_TYPE}</td>
+              <td>{creditValueLabel("NAME_CONTRACT_TYPE", item.inputs_json.NAME_CONTRACT_TYPE)}</td>
               <td className="min-w-40">
                 {customers ? (
-                  (item.inputs_json.OCCUPATION_TYPE ?? "Không rõ")
+                  creditValueLabel("OCCUPATION_TYPE", item.inputs_json.OCCUPATION_TYPE)
                 ) : item.latest_prediction ? (
                   <>
                     <strong>

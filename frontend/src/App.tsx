@@ -68,7 +68,7 @@ function WriterOnly({ children }: { children: ReactElement }) {
 export default function App() {
   const { user } = useAuth();
   return (
-    <Suspense fallback={<Loading label="?ang t?i giao di?n?" />}>
+    <Suspense fallback={<Loading label="Đang tải giao diện…" />}>
       <Routes>
         <Route
           path="/login"

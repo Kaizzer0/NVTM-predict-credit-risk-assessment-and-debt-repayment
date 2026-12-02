@@ -1,3 +1,5 @@
+import { formatNumber } from "../utils/format";
+
 export function Pager({
   page,
   pageSize,
@@ -15,8 +17,8 @@ export function Pager({
   return (
     <nav aria-label="Phân trang" className="pager">
       <p aria-live="polite">
-        Trang <strong>{page}</strong> / {pages} ·{" "}
-        {total.toLocaleString("vi-VN")} bản ghi
+        Trang <strong>{formatNumber(page)}</strong> / {formatNumber(pages)} ·{" "}
+        {formatNumber(total)} bản ghi
       </p>
       <div className="flex gap-2">
         <button

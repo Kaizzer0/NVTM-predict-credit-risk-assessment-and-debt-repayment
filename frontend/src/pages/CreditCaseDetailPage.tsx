@@ -14,6 +14,7 @@ import {
 import { useReadRequest } from "../hooks/useReadRequest";
 import type { CreditCase, CasePrediction } from "../creditTypes";
 import { pct } from "../utils/format";
+import { creditLabel, creditValueLabel, homeCreditAmountNote, modelLabels } from "../utils/creditLabels";
 export function CreditCaseDetailPage({
   mode = "loans",
 }: {
@@ -29,6 +30,7 @@ export function CreditCaseDetailPage({
   const [history, setHistory] = useState<CasePrediction[]>([]);
   const [selected, setSelected] = useState<CasePrediction | null>(null);
   const [focusResult, setFocusResult] = useState(false);
+  const [focusRequest, setFocusRequest] = useState(0);
   const load = useCallback(
     () =>
       run(async (signal) => {
@@ -51,6 +53,7 @@ export function CreditCaseDetailPage({
       setHistory(data.history);
       setSelected(data.history[0] || null);
       setFocusResult(false);
+      setFocusRequest(0);
     }
   }, [data]);
   if (loading) return <Loading />;
@@ -74,7 +77,11 @@ export function CreditCaseDetailPage({
       </Link>
       <PageHeader
         title={record.display_name}
-        description={`Nguồn: ${record.source} · Mã hồ sơ nguồn: ${record.source_application_id ?? "Nhập trực tiếp"}`}
+          description={
+            record.source_application_id == null
+              ? "Hồ sơ nhập trực tiếp"
+              : `Nguồn dữ liệu Home Credit · Mã hồ sơ nguồn: ${record.source_application_id}`
+          }
       >
         {mode === "customers" && (
           <Link className="btn-secondary" to={`/loans/${record.id}`}>
@@ -96,6 +103,7 @@ export function CreditCaseDetailPage({
           onPredicted={(prediction) => {
             setSelected(prediction);
             setFocusResult(true);
+            setFocusRequest((previous) => previous + 1);
             setHistory((previous) => [prediction, ...previous]);
             setRecord((previous) =>
               previous
@@ -111,6 +119,7 @@ export function CreditCaseDetailPage({
             prediction={selected}
             revision={record.input_revision}
             focusResult={focusResult}
+            focusRequest={focusRequest}
           />
         ) : (
           <div className="card">
@@ -160,7 +169,8 @@ export function CreditCaseDetailPage({
                         {pct(prediction.payment_difficulty_probability)}
                       </td>
                       <td>
-                        {prediction.algorithm} · {prediction.model_version}
+                        {modelLabels[prediction.algorithm] ?? prediction.algorithm}
+                        <p className="mt-1 text-xs text-muted">{prediction.model_version}</p>
                       </td>
                       <td>
                         <button
@@ -170,6 +180,7 @@ export function CreditCaseDetailPage({
                           onClick={() => {
                             setSelected(prediction);
                             setFocusResult(true);
+                            setFocusRequest((previous) => previous + 1);
                           }}
                         >
                           Xem kết quả đã lưu
@@ -196,45 +207,17 @@ function CreditCaseSummary({ record }: { record: CreditCase }) {
           : "Hồ sơ do người dùng cung cấp; cần xác nhận đúng đơn vị trước khi dự đoán."}
       </p>
       <dl className="detail-grid">
-        <div>
-          <dt>Số tiền cấp tín dụng</dt>
-          <dd>
-            {Number(record.inputs_json.AMT_CREDIT).toLocaleString("vi-VN")}{" "}
-            <span className="text-sm font-normal text-muted">
-              (thang Home Credit, không mặc định VND)
-            </span>
-          </dd>
-        </div>
-        <div>
-          <dt>Loại hợp đồng</dt>
-          <dd>{record.inputs_json.NAME_CONTRACT_TYPE}</dd>
-        </div>
-        <div>
-          <dt>Nghề nghiệp</dt>
-          <dd>{record.inputs_json.OCCUPATION_TYPE ?? "Không biết"}</dd>
-        </div>
-        <div>
-          <dt>Ngày sinh so với ngày nộp hồ sơ</dt>
-          <dd>{record.inputs_json.DAYS_BIRTH} ngày</dd>
-        </div>
-        <div>
-          <dt>Ngày bắt đầu việc</dt>
-          <dd>
-            {record.inputs_json.DAYS_EMPLOYED === 365243 ||
-            record.inputs_json.DAYS_EMPLOYED == null
-              ? "Không biết"
-              : `${record.inputs_json.DAYS_EMPLOYED} ngày so với ngày nộp`}
-          </dd>
-        </div>
-        <div>
-          <dt>Số tiền trả theo kỳ</dt>
-          <dd>
-            {record.inputs_json.AMT_ANNUITY == null
-              ? "Không rõ"
-              : Number(record.inputs_json.AMT_ANNUITY).toLocaleString("vi-VN")}
-          </dd>
-        </div>
+        {[
+          "AMT_CREDIT", "AMT_ANNUITY", "NAME_CONTRACT_TYPE",
+          "OCCUPATION_TYPE", "DAYS_BIRTH", "DAYS_EMPLOYED",
+        ].map((key) => (
+          <div key={key}>
+            <dt>{creditLabel(key)}</dt>
+            <dd>{creditValueLabel(key, record.inputs_json[key])}</dd>
+          </div>
+        ))}
       </dl>
+      <p className="text-sm text-muted">{homeCreditAmountNote}</p>
       {record.reference_target != null && (
         <div className="info-note">
           Thông tin tham khảo từ hồ sơ gốc:{" "}

@@ -1,6 +1,6 @@
 async (page) => {
   page.setDefaultTimeout(7000);
-  const apiPattern = "http://127.0.0.1:8000/api/**";
+  const apiPattern = /^http:\/\/127\.0\.0\.1:\d+\/api\//;
   await page.unroute(apiPattern);
   await (async (page) => {
   const state = { counts: {}, requests: [], role: "ADMIN", failures: new Set(), empty: false, delay: 0 };
@@ -152,7 +152,7 @@ async (page) => {
   check(state.requests.slice(beforeToggle).filter(r=>r.path==="/api/users/2"&&r.method==="PUT").length===1,"toggle protected from repeat click");
   state.delay=0;
   await page.goto("http://localhost:5173/models");
-  await page.getByRole("heading",{name:"Registry lịch sử",exact:true}).waitFor();
+  await page.getByRole("heading",{name:"Lịch sử phiên bản mô hình",exact:true}).waitFor();
   const modelsCount=state.counts["/api/models/current"];
   await page.waitForTimeout(6200);
   check(state.counts["/api/models/current"]===modelsCount,"toast expiry does not refetch models");
@@ -164,13 +164,13 @@ async (page) => {
   check(state.counts["/api/models/current"]===failedCount,"failed model read does not loop");
   state.failures.clear();
   await page.getByRole("button",{name:"Thử lại",exact:true}).click();
-  await page.getByRole("heading",{name:"Registry lịch sử",exact:true}).waitFor();
+  await page.getByRole("heading",{name:"Lịch sử phiên bản mô hình",exact:true}).waitFor();
   check(true,"read retry succeeds");
 
   state.empty=true;
   for(const path of ["/customers","/predictions","/users","/models"]) {
     await page.goto("http://localhost:5173"+path);
-    if (path === "/models") await page.getByText("Chưa có phiên bản trong registry.", {exact:true}).waitFor();
+    if (path === "/models") await page.getByText("Chưa có phiên bản nào trong lịch sử mô hình.", {exact:true}).waitFor();
     else await page.getByRole("status").filter({hasText:/Chưa có/}).waitFor();
     check(true,"empty "+path);
   }

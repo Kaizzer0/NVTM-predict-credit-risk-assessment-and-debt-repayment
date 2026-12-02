@@ -1,5 +1,6 @@
 import { NavLink } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import { roleLabels } from "../utils/creditLabels";
 const links = [
   {
     to: "/",
@@ -102,7 +103,7 @@ export function SidebarContent({
           {user?.full_name}
         </p>
         <p className="mt-1 break-all text-xs text-slate-300">{user?.email}</p>
-        <p className="mt-3 text-xs font-medium text-slate-300">{user?.role}</p>
+        {user && <p className="mt-3 text-xs font-medium text-slate-300">{roleLabels[user.role] ?? user.role}</p>}
         <button
           type="button"
           className="mt-4 btn w-full border border-slate-600 text-slate-100 hover:bg-slate-800"

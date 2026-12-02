@@ -7,10 +7,11 @@ import { ErrorState, FormField } from "../components/UI";
 import { useMounted } from "../hooks/useReadRequest";
 import { useFormErrors } from "../hooks/useFormErrors";
 import type { Role } from "../types";
+import { roleLabels } from "../utils/creditLabels";
 const demoAccounts = [
-  { label: "Admin", email: "admin@credit-risk.com", password: "Admin@123456" },
+  { label: roleLabels.ADMIN, email: "admin@credit-risk.com", password: "Admin@123456" },
   {
-    label: "Officer",
+    label: roleLabels.OFFICER,
     email: "officer@credit-risk.com",
     password: "Officer@123456",
   },
@@ -186,7 +187,7 @@ export function LoginPage() {
           {mode === "login" && (
             <div className="space-y-3 border-t border-line pt-4">
               <p className="field-hint">
-                Điền nhanh tài khoản demo, sau đó bấm Đăng nhập:
+                Chọn tài khoản dùng thử để điền nhanh thông tin đăng nhập.
               </p>
               {demoAccounts.map((account) => (
                 <button

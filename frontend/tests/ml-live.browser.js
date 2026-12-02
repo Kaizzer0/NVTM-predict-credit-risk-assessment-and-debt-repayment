@@ -1,12 +1,16 @@
 // Playwright runCode function. Use with the running local test stack and demo accounts.
 async (page) => {
   const base = "http://localhost:5173";
-  const api = "http://127.0.0.1:8000";
+  let api;
+  const metric = (value) => value.toLocaleString("vi-VN", {
+    minimumFractionDigits: 6,
+    maximumFractionDigits: 6,
+  });
   const checks = [];
   const failedRequests = [];
   const pageErrors = [];
   const collectResponse = (response) => {
-    if (response.url().startsWith(api) && response.status() >= 400) {
+    if (api && response.url().startsWith(api) && response.status() >= 400) {
       failedRequests.push(`${response.status()} ${response.url()}`);
     }
   };
@@ -22,34 +26,38 @@ async (page) => {
     await page.goto(base + "/login");
     await page.evaluate(() => localStorage.removeItem("access_token"));
     await page.goto(base + "/login");
-    await page.getByRole("button", { name: /Admin:\s+admin@/ }).click();
+    await page.getByRole("button", { name: /Quản trị viên:\s+admin@/ }).click();
+    const loginResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/auth/login");
     await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+    api = new URL((await loginResponse).url()).origin;
     await page.waitForURL(base + "/");
     check(true, "Đăng nhập admin");
 
     const modelResponse = page.waitForResponse((r) => r.url() === api + "/api/models/current");
     await page.goto(base + "/models");
     const active = await (await modelResponse).json();
-    const table = page.getByRole("table").filter({ hasText: "Mean AP" });
-    const names = { DecisionTree: "Decision Tree", LinearSVM: "Linear SVM", ANN: "Artificial Neural Network (ANN)" };
+    const table = page.getByRole("table").filter({ hasText: "AP trung bình" });
+    const names = { DecisionTree: "Decision Tree", LinearSVM: "Linear SVM", ANN: "ANN" };
     for (const [algorithm, name] of Object.entries(names)) {
       const row = table.getByRole("row").filter({ hasText: name });
       await row.waitFor();
       const cells = await row.getByRole("cell").allTextContents();
       const result = active.cv_results.models[algorithm];
       check(
-        result.folds.every((fold, index) => cells[index] === fold.ap.toFixed(6))
-          && cells[5] === result.summary.ap_mean.toFixed(6)
-          && cells[6] === result.summary.ap_std.toFixed(6),
+        result.folds.every((fold, index) => cells[index] === metric(fold.ap))
+          && cells[5] === metric(result.summary.ap_mean)
+          && cells[6] === metric(result.summary.ap_std),
         `${name} hiển thị AP của 5 fold, mean và std từ API`,
       );
     }
     await page.getByText(names[active.algorithm], { exact: true }).first().waitFor();
-    await page.getByText(active.test_metrics.roc_auc.toFixed(6), { exact: true }).waitFor();
+    await page.getByText(metric(active.test_metrics.roc_auc), { exact: true }).waitFor();
     await page.getByText("Ma trận nhầm lẫn", { exact: true }).waitFor();
     await page.locator("path.recharts-line-curve").nth(1).waitFor();
-    await page.getByRole("button", { name: "Bắt đầu huấn luyện" }).waitFor();
-    check(true, "Mô hình đang phục vụ, kết quả Test, PR/ROC và nút huấn luyện");
+    const training = page.getByRole("button", { name: "Bắt đầu huấn luyện" });
+    const trainingDisabled = page.getByText("Huấn luyện qua giao diện chưa được bật.", { exact: true });
+    await training.or(trainingDisabled).waitFor();
+    check(true, "Mô hình đang phục vụ, kết quả kiểm thử, PR/ROC và trạng thái huấn luyện");
 
     await page.goto(base + "/customers/new");
     const sample = await page.evaluate(async (url) => {

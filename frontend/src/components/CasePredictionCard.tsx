@@ -1,20 +1,25 @@
 import { useEffect, useRef } from "react";
 import type { CasePrediction } from "../creditTypes";
-import { pct } from "../utils/format";
-import { creditLabel } from "../utils/creditLabels";
+import { formatNumber, pct } from "../utils/format";
+import { creditLabel, creditValueLabel, homeCreditAmountNote, modelLabels } from "../utils/creditLabels";
 export function CasePredictionCard({
   prediction,
   revision,
   focusResult = false,
+  focusRequest = 0,
 }: {
   prediction: CasePrediction;
   revision?: number;
   focusResult?: boolean;
+  focusRequest?: number;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (focusResult) heading.current?.focus();
-  }, [prediction.id, focusResult]);
+    if (focusResult) {
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [prediction.id, focusResult, focusRequest]);
   const stale = revision != null && prediction.input_revision !== revision;
   return (
     <section className="card space-y-5" aria-label="Kết quả dự đoán đã lưu">
@@ -43,30 +48,31 @@ export function CasePredictionCard({
           {pct(prediction.payment_difficulty_probability)}
         </p>
         <p className="mt-3 text-sm text-brand-900">
-          Lớp dự đoán ở ngưỡng {Number(prediction.classification_threshold)}:{" "}
+          Phân loại ở ngưỡng {formatNumber(Number(prediction.classification_threshold))}{" · "}
           <strong>
             {prediction.predicted_payment_difficulty
-              ? "1 — gặp khó khăn thanh toán"
-              : "0 — các trường hợp còn lại"}
+              ? "Gặp khó khăn thanh toán"
+              : "Thuộc nhóm còn lại"}
           </strong>
         </p>
       </div>
       <p className="text-sm text-muted">
         {prediction.response_json.probability_calibrated
-          ? "Xác suất TARGET=1 đã được hiệu chỉnh trên Training."
-          : "Bản ghi lưu chưa có xác suất TARGET=1 đã hiệu chỉnh."}{" "}
+          ? "Xác suất đã được hiệu chỉnh trên tập huấn luyện."
+          : "Xác suất của lần dự đoán này chưa được hiệu chỉnh."}{" "}
         Nhóm thấp/trung bình/cao chưa được xác nhận.
       </p>
       <dl className="detail-grid">
         <div>
           <dt>Điểm hồ sơ minh họa</dt>
-          <dd>{Number(prediction.credit_score).toFixed(2)} / 850</dd>
+          <dd>{formatNumber(Number(prediction.credit_score), 2)} / 850</dd>
         </div>
         <div>
-          <dt>Nguồn mô hình</dt>
+          <dt>Mô hình</dt>
           <dd>
-            {prediction.data_source} · {prediction.algorithm} ·{" "}
-            {prediction.model_version}
+            {modelLabels[prediction.algorithm] ?? prediction.algorithm}
+            <p className="mt-1 text-xs text-muted">{prediction.model_version}</p>
+            <p className="mt-1 text-xs text-muted">{prediction.data_source}</p>
           </dd>
         </div>
         <div>
@@ -86,13 +92,14 @@ export function CasePredictionCard({
         <summary className="cursor-pointer py-2 text-sm font-semibold text-brand-600">
           Xem thông tin đã dùng để dự đoán
         </summary>
+        <p className="text-sm text-muted">{homeCreditAmountNote}</p>
         <dl className="detail-grid mt-4">
           {Object.entries(prediction.inputs_snapshot)
             .filter(([key]) => key !== "amount_unit")
             .map(([key, value]) => (
               <div key={key}>
                 <dt>{creditLabel(key)}</dt>
-                <dd>{value == null ? "Không rõ" : String(value)}</dd>
+                <dd>{creditValueLabel(key, value)}</dd>
               </div>
             ))}
         </dl>

@@ -6,7 +6,7 @@ import {
   type FormEvent,
   type InvalidEvent,
 } from "react";
-import { api, errorMessage } from "../api/client";
+import { api, errorMessage, validationMessage } from "../api/client";
 import { useToast } from "../components/Toast";
 import { useMounted, useReadRequest } from "./useReadRequest";
 import type { HomeCreditContract } from "../types";
@@ -149,7 +149,8 @@ export function useCreditCaseForm({
       if (Array.isArray(detail))
         for (const item of detail as {
           loc?: (string | number)[];
-          msg?: string;
+          type?: string;
+          ctx?: Record<string, unknown>;
         }[]) {
           const key = item.loc
             ?.map(String)
@@ -158,7 +159,7 @@ export function useCreditCaseForm({
             );
           if (key)
             errors[key === "display_name" ? "case-name" : key] =
-              item.msg || "Không hợp lệ";
+              validationMessage(item);
         }
       setFieldErrors(errors);
       requestAnimationFrame(() => {

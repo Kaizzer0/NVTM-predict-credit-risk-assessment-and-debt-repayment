@@ -1,10 +1,17 @@
+export function formatNumber(value: number, digits?: number) {
+  return value.toLocaleString("vi-VN", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
 export function money(value?: number | string | null) {
   const n = Number(value || 0);
   return n.toLocaleString("vi-VN") + " ₫";
 }
 
 export function pct(value?: number | string | null) {
-  return `${(Number(value || 0) * 100).toFixed(1)}%`;
+  return `${formatNumber(Number(value || 0) * 100, 1)}%`;
 }
 
 export function riskLabel(level?: string | null) {
