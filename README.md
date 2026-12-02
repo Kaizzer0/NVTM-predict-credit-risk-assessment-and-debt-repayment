@@ -194,7 +194,8 @@ Trang hiển thị tiến độ trong phiên dịch vụ, và phiên bản mới
 
 Mô hình chỉ nhận sáu trường trong hợp đồng giao diện. Số tiền dùng thang Home Credit gốc.
 Trên 61.503 hồ sơ Test cũ dùng để đối chiếu, ngưỡng 0,5 bỏ sót cả 4.965 hồ sơ lớp 1.
-Ngưỡng F2 0,063 phát hiện 3.725 hồ sơ, bỏ sót 1.240 và cảnh báo nhầm 32.352 hồ sơ lớp 0.
+ANN `(24, 12)` đạt Mean AP 0,136428. Ngưỡng đang triển khai **0,063** được chọn theo F2.
+Trên Test cũ, ngưỡng này phát hiện 3.725 hồ sơ, bỏ sót 1.240 và cảnh báo nhầm 32.352 hồ sơ lớp 0.
 Ngưỡng F1 0,093 phát hiện 2.160 hồ sơ và cảnh báo nhầm 13.498 hồ sơ.
 Các nhóm thấp, trung bình và cao cần được xác nhận riêng. Xem [báo cáo huấn luyện lại](docs/ml_retraining_report.md).
 

@@ -1,6 +1,6 @@
 # Báo cáo huấn luyện Home Credit và tối ưu ngưỡng phân loại
 
-Phiên bản `home-credit-dt-svm-ann-f2-20261203`, ngày 03/12/2026. ANN `(24, 12)` đạt Mean AP cao nhất qua 5 fold Training. Ngưỡng F2 `0,063` phát hiện 3.725/4.965 hồ sơ lớp 1 trong phép đối chiếu trên Test cũ, đồng thời cảnh báo nhầm 32.352 hồ sơ lớp 0.
+Phiên bản `home-credit-dt-svm-ann-f2-20261203`, ngày 03/12/2026. ANN `(24, 12)` đạt Mean AP cao nhất (**0,136428**) qua 5 fold Training. Ngưỡng đang triển khai là **0,063** theo F2. Ngưỡng đối chiếu theo F1 là **0,093**. Trên Test cũ, ngưỡng 0,063 phát hiện 3.725/4.965 hồ sơ lớp 1 và cảnh báo nhầm 32.352 hồ sơ lớp 0.
 
 ## Dữ liệu và hợp đồng đầu vào
 
@@ -44,7 +44,10 @@ ANN `(24, 12)`, `alpha=0.01`, dùng ReLU, Adam, batch 256 và tối đa 60 vòng
 3. Quét 981 ngưỡng từ 0,010 đến 0,990 theo bước 0,001. Tại mỗi điểm, gán lớp 1 nếu `probability >= threshold` và tính ma trận nhầm lẫn cùng toàn bộ chỉ số. Chọn F2 cao nhất, hòa thì lấy Precision cao hơn, tiếp đến lấy ngưỡng lớn hơn. Áp dụng cùng quy tắc phụ với F1 để đối chiếu.
 4. Ghi hai ngưỡng, baseline, cấu hình và phương pháp vào `selection_lock.json` trước khi chấm Test. Fit mới pipeline cơ sở trên đủ 246.008 hồ sơ Training và hiệu chỉnh sigmoid từ ba fold nội bộ của Training.
 
-F2 = 5 × Precision × Recall / (4 × Precision + Recall). F2 là tiêu chí nghiệp vụ đề xuất để ưu tiên giảm bỏ sót đồng thời vẫn cân nhắc cảnh báo nhầm qua Precision. Mức ưu tiên phù hợp phụ thuộc vào chi phí bỏ sót, chi phí thẩm định và năng lực xử lý cảnh báo của từng đơn vị. [4] [5]
+- **F1** = 2 × Precision × Recall / (Precision + Recall).
+- **F2** = 5 × Precision × Recall / (4 × Precision + Recall).
+
+Khi mẫu số bằng 0, lượt thực nghiệm ghi F-score bằng 0. F1 cân bằng Precision và Recall. F2 ưu tiên Recall để giảm bỏ sót, đồng thời vẫn tính đến cảnh báo nhầm qua Precision. Mức ưu tiên phù hợp phụ thuộc vào chi phí bỏ sót, chi phí thẩm định và năng lực xử lý cảnh báo của từng đơn vị. [4] [5]
 
 | Chỉ số | Ngưỡng 0,5 | Tối ưu F1 | Tối ưu F2 |
 |---|---:|---:|---:|
@@ -69,7 +72,7 @@ Tỷ lệ cảnh báo bằng (TP + FP) / tổng hồ sơ. Tỷ lệ cảnh báo 
 
 Dùng lại đúng 61.503 hồ sơ Test của thực nghiệm tháng 11 vì dữ liệu trên máy chỉ có một tập công khai có nhãn. Mã băm ID Test trùng phiên bản `home-credit-dt-svm-ann-20261121`. Đây là kết quả đối chiếu trên tập Test đã từng sử dụng. Lần chạy này tạo xác suất Test một lần sau khi khóa ngưỡng, rồi áp dụng cả ba ngưỡng trên cùng bộ xác suất. `application_test.csv` của Kaggle thiếu nhãn để đánh giá xác nhận. [1]
 
-| Chỉ số | Ngưỡng 0,5 | Tối ưu F1 | Tối ưu F2 |
+| Chỉ số | Ngưỡng cũ (đối chiếu) | Tối ưu F1 | Tối ưu F2 (đang triển khai) |
 |---|---:|---:|---:|
 | Ngưỡng | 0,500 | 0,093 | 0,063 |
 | Accuracy | 0,919272 | 0,734923 | 0,453815 |
@@ -92,11 +95,15 @@ Ngưỡng F2 phát hiện **3.725** hồ sơ, bỏ sót **1.240** và cảnh bá
 
 ## Artifact và phục vụ
 
+Bảng Test được đối chiếu với mục `test_metrics.threshold_comparison` trong metadata đang hoạt động và bản xuất thực nghiệm. Hai ngưỡng tối ưu được đối chiếu với khóa lựa chọn trên Training.
+
 - `reports/ml-artifacts/versions/home-credit-dt-svm-ann-f2-20261203/` chứa Joblib, metadata, khóa lựa chọn, điểm quét Training, đường PR/ROC Test, mẫu Training và nhật ký xác minh khi kích hoạt. `reports/ml-threshold-optimization.json` lưu kết quả thực nghiệm. Bản sao trước thay đổi nằm ở `reports/backups/pre-threshold-20261203/`.
 - `reports/ml-artifacts/active_model.json` trỏ đến phiên bản phục vụ cục bộ. ML Service đọc ngưỡng từ metadata của phiên bản, rồi trả xác suất, nhãn, ngưỡng và phiên bản. Backend lưu các giá trị của từng lần dự đoán và bản phản hồi đầy đủ. Lịch sử đọc lại kết quả đã lưu.
 - Trang Mô hình trình bày đường PR trên Test cũ, đường chỉ số theo 981 ngưỡng trên Training và điểm F2 đã chọn trên từng đồ thị. Nhóm rủi ro thấp, trung bình, cao cần được kiểm chứng riêng. Cách chạy tại [README](../README.md).
 
 ## Kiểm thử thực tế
+
+Các kết quả dưới đây thuộc đợt cải tiến ngày 03/12/2026. Bằng chứng Playwright, lưu lịch sử và nạp lại mô hình được lưu cục bộ tại `reports/threshold-verification/`.
 
 | Kiểm thử | Kết quả |
 |---|---|
