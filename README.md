@@ -4,7 +4,7 @@
 Hệ thống **hỗ trợ** cán bộ tín dụng ước lượng rủi ro gặp khó khăn thanh toán theo Home Credit bằng Machine Learning, **không** thay thế quyết định cấp tín dụng thực tế và **không** kết nối ngân hàng thật. Hồ sơ và giải thích SHAP mô phỏng cũ được giữ để xem lịch sử.
 
 > **Cảnh báo bắt buộc:** Kết quả chỉ mang tính hỗ trợ đánh giá rủi ro, không thay thế quyết định cấp tín dụng thực tế.  
-> **Nguồn dữ liệu:** Bản huấn luyện `home-credit-dt-svm-ann-20261121` dùng 307.511 hồ sơ gốc từ Home Credit Default Risk. Xem [báo cáo huấn luyện lại](docs/ml_retraining_report.md).
+> **Nguồn dữ liệu:** Bản huấn luyện `home-credit-dt-svm-ann-f2-20261203` dùng 307.511 hồ sơ gốc từ Home Credit Default Risk. Xem [báo cáo huấn luyện lại](docs/ml_retraining_report.md).
 
 Sau khi chạy hệ thống, vào **Khách hàng**, chọn hoặc tạo hồ sơ, rồi bấm **Dự đoán và lưu kết quả**.
 Hồ sơ nhập từ CSV dùng mã ẩn danh. TARGET gốc hiển thị riêng và nằm ngoài đầu vào dự đoán.
@@ -56,7 +56,7 @@ Hồ sơ nhập từ CSV dùng mã ẩn danh. TARGET gốc hiển thị riêng v
 7. **Đánh giá rủi ro (`/risk-assessment`, `/loans/:id/result`):** Chọn hồ sơ hoặc nhập thông tin Home Credit để nhận xác suất, lớp dự đoán và điểm minh họa.
 8. **Lịch sử dự đoán (`/predictions`):** Tìm các lượt đánh giá đã lưu theo hồ sơ và xem lại phiên bản mô hình, đầu vào và kết quả.
 9. **Quản lý người dùng (`/users`):** Dành riêng cho `ADMIN` tạo, phân quyền và khóa tài khoản cán bộ.
-10. **Thông tin mô hình (`/models`):** Xem tiến độ huấn luyện, AP từng fold, mô hình đang phục vụ, kết quả Test, biểu đồ PR/ROC và registry lịch sử.
+10. **Thông tin mô hình (`/models`):** Xem tiến độ huấn luyện, AP từng fold, mô hình đang phục vụ, bảng đối chiếu ngưỡng trên Test, biểu đồ PR/ROC, đường chỉ số theo ngưỡng và registry lịch sử.
 
 ---
 
@@ -159,9 +159,11 @@ Pipeline chuyển mã ngày làm việc `365243` thành giá trị thiếu và x
 
 Average Precision (AP) tổng hợp precision qua các mức recall và phù hợp với phép so sánh
 khả năng xếp hạng trên dữ liệu mất cân bằng. Chọn cấu hình và thuật toán có mean AP cao nhất.
-Fit lại pipeline đã chọn trên đủ Training, hiệu chỉnh sigmoid từ dự đoán out-of-fold trên
-Training, rồi đánh giá một lần trên Test với ngưỡng định trước 0,5. Báo cáo gồm AP, ROC-AUC,
-accuracy, precision, recall, F1, ma trận nhầm lẫn và tọa độ đường PR/ROC.
+Dùng năm fold Training bên ngoài và ba fold hiệu chỉnh sigmoid bên trong để tạo xác suất
+ngoài fold cho từng hồ sơ. Quét 981 ngưỡng từ 0,010 đến 0,990 theo bước 0,001 và
+chọn F2 cao nhất để ưu tiên giảm bỏ sót. Khi hòa, chọn Precision cao hơn, rồi chọn ngưỡng cao hơn.
+Tính thêm ngưỡng F1 để đối chiếu. Pipeline ghi các ngưỡng vào `selection_lock.json` trước khi
+fit lại và hiệu chỉnh trên toàn bộ Training, rồi áp dụng ba ngưỡng trên cùng một bộ xác suất Test.
 
 ```powershell
 # Từ gốc repo.
@@ -182,26 +184,30 @@ có thể truyền `--application-csv`, `--description-csv`, `--data-dir` hoặc
 lấy từ Training thật. `--mode cv` so sánh CV trên toàn bộ Training. `--mode train` chạy đầy đủ
 với tên phiên bản mới. Mặc định artifact cục bộ nằm trong `reports/ml-artifacts/versions/<version>/`.
 Dùng cùng `ARTIFACT_DIR` cho huấn luyện, kích hoạt và phục vụ nếu đổi đường dẫn.
-Lệnh kích hoạt xác minh pipeline và dự đoán qua API trước khi cập nhật manifest.
+Lệnh kích hoạt xác minh pipeline, khóa ngưỡng, metadata và API trước khi cập nhật manifest.
+ML Service lấy ngưỡng từ metadata của phiên bản đang phục vụ. Nhãn 1 được gán khi xác suất
+đạt hoặc vượt ngưỡng. Từng lần lưu giữ xác suất, nhãn, ngưỡng và phiên bản đã dùng.
 
 Để huấn luyện trong `/models`, đặt cùng một giá trị `ML_TRAINING_TOKEN` cho backend và ML
 Service, cung cấp đường dẫn dữ liệu cho ML Service và dùng tài khoản `ADMIN`.
 Trang hiển thị tiến độ trong phiên dịch vụ, và phiên bản mới tự được nạp sau khi xác minh.
 
 Mô hình chỉ nhận sáu trường trong hợp đồng giao diện. Số tiền dùng thang Home Credit gốc.
-Kết quả thực nghiệm ở ngưỡng 0,5 có recall bằng 0. Các nhóm thấp/trung bình/cao cần được
-xác nhận riêng. Xem [báo cáo huấn luyện lại](docs/ml_retraining_report.md).
+Trên 61.503 hồ sơ Test cũ dùng để đối chiếu, ngưỡng 0,5 bỏ sót cả 4.965 hồ sơ lớp 1.
+Ngưỡng F2 0,063 phát hiện 3.725 hồ sơ, bỏ sót 1.240 và cảnh báo nhầm 32.352 hồ sơ lớp 0.
+Ngưỡng F1 0,093 phát hiện 2.160 hồ sơ và cảnh báo nhầm 13.498 hồ sơ.
+Các nhóm thấp, trung bình và cao cần được xác nhận riêng. Xem [báo cáo huấn luyện lại](docs/ml_retraining_report.md).
 
 ---
 
 ## 8. Demo 
 
-1. **Đăng nhập:** Mở `http://localhost:3000`, đăng nhập bằng `officer@credit-risk.com` / `Officer@123456`.
+1. **Đăng nhập:** Mở `http://localhost:5173` khi chạy local hoặc `http://localhost:3000` khi chạy Docker, đăng nhập bằng `officer@credit-risk.com` / `Officer@123456`.
 2. **Dashboard:** Xem số hồ sơ và số kết quả đã lưu.
 3. **Quản lý khách hàng:** Vào menu **Khách hàng**, bấm xem hoặc tạo mới khách hàng mẫu.
 4. **Hồ sơ vay:** Vào menu **Hồ sơ vay** để xem thông tin và trạng thái dự đoán.
 5. **Dự đoán theo khách hàng:** Vào Khách hàng hoặc Hồ sơ và dự đoán, chọn hồ sơ Home Credit,
    kiểm tra 6 đầu vào, bấm Dự đoán và lưu kết quả. Mỗi lần lưu gắn đúng hồ sơ, snapshot đầu
-   vào và phiên bản mô hình; mở Lịch sử dự đoán để xem lại. Không mặc định số tiền là VND.
+   vào, xác suất, nhãn 0/1, ngưỡng và phiên bản mô hình. Mở Lịch sử dự đoán để xem lại. Không mặc định số tiền là VND.
 6. **Lịch sử dự đoán:** Vào menu **Lịch sử dự đoán**, tìm theo hồ sơ và mở chi tiết kết quả.
 7. **Phân quyền:** Đăng xuất và đăng nhập tài khoản `admin@credit-risk.com` / `Admin@123456` để kiểm tra trang **Người dùng** và **Mô hình**.

@@ -1,6 +1,6 @@
-# Báo cáo huấn luyện lại Home Credit
+# Báo cáo huấn luyện Home Credit và tối ưu ngưỡng phân loại
 
-Phiên bản `home-credit-dt-svm-ann-20261121`, ngày 21/11/2026. Pipeline phục vụ là Artificial Neural Network (ANN).
+Phiên bản `home-credit-dt-svm-ann-f2-20261203`, ngày 03/12/2026. ANN `(24, 12)` đạt Mean AP cao nhất qua 5 fold Training. Ngưỡng F2 `0,063` phát hiện 3.725/4.965 hồ sơ lớp 1 trong phép đối chiếu trên Test cũ, đồng thời cảnh báo nhầm 32.352 hồ sơ lớp 0.
 
 ## Dữ liệu và hợp đồng đầu vào
 
@@ -23,67 +23,100 @@ Nguồn huấn luyện là `Home Credit Default Risk/application_train.csv`, g�
 
 Sáu trường trên lấy từ biểu mẫu đang dùng. `TARGET` chỉ dùng làm nhãn, `SK_ID_CURR` dùng kiểm tra định danh và phân vùng. Các cột về hành vi trả nợ sau thời điểm nộp hồ sơ có nguy cơ mang thông tin kết quả nếu ghép thiếu kiểm soát thời gian. Bản này chỉ dùng `application_train.csv`. Các bảng `bureau`, `bureau_balance`, `previous_application`, `installments_payments`, `POS_CASH_balance` và `credit_card_balance` chỉ phù hợp khi có quy trình xác minh thông tin sẵn có tại ngày nộp và ghép đúng thời điểm. CSV Kaggle `application_test.csv` không có nhãn.
 
-## Thiết kế thực nghiệm
+## Chọn mô hình theo Mean AP
 
-- Chia phân tầng một lần bằng `train_test_split(test_size=0.2, random_state=42)`. Mọi cấu hình dùng cùng chỉ mục từ `StratifiedKFold(n_splits=5, shuffle=True, random_state=42)` trên Training. Metadata lưu mã băm ID của tập fit và validation từng fold, cùng ID Training và Test ở dạng mã băm.
-- Mỗi fold có `Pipeline` mới. Bước làm sạch dùng quy tắc cố định, còn imputer, scaler và encoder được fit trên bốn fold. SVM và ANN chuẩn hóa số, DT giữ thang gốc. `ColumnTransformer` ghép kết quả thành ma trận sparse.
-- Mẫu chuẩn bị 256 hồ sơ lấy từ Training cho shape fit `192 × 22`, shape validation `64 × 22`, đầu ra hữu hạn. Kiểm tra nhỏ so sánh đủ 15 lượt fit từ 1.000 hồ sơ Training thật. Chỉ số ở bảng dưới đến từ quy trình toàn bộ dữ liệu.
-- Dùng Python 3.12.14, scikit-learn 1.6.0, pandas 2.2.3 và NumPy 2.2.1 trên Windows. Máy có 16 CPU logic, 15,71 GiB RAM và khoảng 1,12 GiB RAM khả dụng ở thời điểm kiểm tra ban đầu. Dữ liệu huấn luyện chỉ đọc các cột cần thiết, lần lượt fit từng cấu hình và giới hạn thư viện tính toán ở hai luồng.
+Chia phân tầng một lần theo `TARGET` với 80% Training và 20% Test, `random_state=42`. Sáu cấu hình Decision Tree, Linear SVM và ANN dùng chung 5 fold phân tầng trên Training, với `shuffle=True` và `random_state=42`. Mỗi fold fit lại pipeline tiền xử lý cùng mô hình, gồm imputer, encoder và scaler dành cho SVM và ANN. Decision Tree và Linear SVM dùng trọng số cân bằng lớp. Giữ cấu hình, đặc trưng và cách tính AP của thực nghiệm tháng 11.
 
-## Cross-Validation trên Training
+Mean AP tổng hợp precision theo mức tăng recall và phù hợp với mục tiêu xếp hạng hồ sơ có khó khăn thanh toán khi lớp 1 chỉ chiếm khoảng 8,07%. Điểm dùng để tính AP là `predict_proba` cho cây và ANN, `decision_function` cho SVM. AP đánh giá khả năng xếp hạng qua nhiều ngưỡng. Accuracy tại một ngưỡng có thể cao chủ yếu nhờ lớp đa số. [2] [3]
 
-AP là Average Precision của scikit-learn. Điểm xếp hạng CV lấy từ xác suất lớp 1 của DT/ANN và `decision_function` của Linear SVM. Mỗi hàng hiển thị năm fold của cấu hình tốt nhất của thuật toán. Thời gian là tổng thời gian fit của cả hai cấu hình.
-
-| Mô hình | Fold 1 | Fold 2 | Fold 3 | Fold 4 | Fold 5 | Mean AP | Std AP | Fit (s) |
+| Cấu hình tốt nhất theo thuật toán | Fold 1 | Fold 2 | Fold 3 | Fold 4 | Fold 5 | Mean AP | Std AP | Tổng fit hai cấu hình (giây) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Decision Tree | 0,125690 | 0,117831 | 0,119317 | 0,118629 | 0,118938 | 0,120081 | 0,002847 | 18,66 |
-| Linear SVM | 0,128662 | 0,122144 | 0,128089 | 0,124376 | 0,122934 | 0,125241 | 0,002664 | 12,68 |
-| ANN | 0,138236 | 0,135570 | 0,137956 | 0,137714 | 0,132666 | **0,136428** | 0,002105 | 128,11 |
+| Decision Tree | 0,125690 | 0,117831 | 0,119317 | 0,118629 | 0,118938 | 0,120081 | 0,002847 | 17,29 |
+| Linear SVM | 0,128662 | 0,122144 | 0,128089 | 0,124376 | 0,122934 | 0,125241 | 0,002664 | 13,66 |
+| ANN | 0,138236 | 0,135570 | 0,137956 | 0,137714 | 0,132666 | 0,136428 | 0,002105 | 130,41 |
 
-| Thuật toán | Cấu hình 1 → mean AP | Cấu hình 2 → mean AP |
-|---|---|---|
-| Decision Tree | Depth 5, split 800, leaf 400 → 0,113173 | Depth 8, split 400, leaf 200 → 0,120081 |
-| Linear SVM | `C=0.01` → 0,125228 | `C=1.0` → 0,125241 |
-| ANN | `(16,)`, `alpha=0.001` → 0,134167 | `(24,12)`, `alpha=0.01` → 0,136428 |
+ANN `(24, 12)`, `alpha=0.01`, dùng ReLU, Adam, batch 256 và tối đa 60 vòng. Các lượt CV, hiệu chỉnh ngoài fold và refit ghi nhận 0 cảnh báo hội tụ. Môi trường dùng Python 3.12.14, scikit-learn 1.6.0, pandas 2.2.3 và NumPy 2.2.1.
 
-DT và SVM dùng `class_weight="balanced"`. SVM dùng solver primal, `max_iter=2000` và `tol=1e-5`. ANN dùng ReLU, Adam, batch 256, `max_iter=60`, `tol=1e-4` và dừng theo loss Training khi hết số lượt chờ cải thiện (`n_iter_no_change=7`). Cấu hình này tránh dùng accuracy validation làm tiêu chí dừng nội bộ trên dữ liệu lệch lớp. Có 30 lượt fit CV trong 163,73 giây tổng thời gian. CV và refit đều ghi nhận 0 cảnh báo hội tụ.
+## Chọn ngưỡng trên xác suất Training ngoài fold
 
-## Mô hình được chọn và Test độc lập
+1. Cố định cấu hình thắng theo Mean AP. Chia lại Training thành 5 fold phân tầng bên ngoài với `shuffle=True, random_state=43`.
+2. Với từng fold ngoài, lấy bốn phần fit để chạy `CalibratedClassifierCV(method="sigmoid", ensemble=False)`. Ba fold phân tầng nội bộ (`random_state=42`) tạo điểm thô ngoài fold để fit sigmoid. Sau đó pipeline cơ sở được fit trên toàn bộ phần fit ngoài. Dùng bộ kết hợp này chấm phần validation ngoài, vốn đã được loại khỏi cả fit cơ sở lẫn hiệu chỉnh. Ghép đủ 246.008 xác suất Training, mỗi hồ sơ một xác suất.
+3. Quét 981 ngưỡng từ 0,010 đến 0,990 theo bước 0,001. Tại mỗi điểm, gán lớp 1 nếu `probability >= threshold` và tính ma trận nhầm lẫn cùng toàn bộ chỉ số. Chọn F2 cao nhất, hòa thì lấy Precision cao hơn, tiếp đến lấy ngưỡng lớn hơn. Áp dụng cùng quy tắc phụ với F1 để đối chiếu.
+4. Ghi hai ngưỡng, baseline, cấu hình và phương pháp vào `selection_lock.json` trước khi chấm Test. Fit mới pipeline cơ sở trên đủ 246.008 hồ sơ Training và hiệu chỉnh sigmoid từ ba fold nội bộ của Training.
 
-ANN `(24,12)` đạt mean AP cao nhất. Lựa chọn và ngưỡng 0,5 được ghi vào `selection_lock.json` trước khi đánh giá. Refit dùng đủ 246.008 hồ sơ Training và mất 74,97 giây, kể cả hiệu chỉnh sigmoid từ ba fold phân tầng nội bộ. `CalibratedClassifierCV(ensemble=False)` lấy điểm out-of-fold để học hiệu chỉnh và fit pipeline cơ sở trên toàn bộ Training. Cả ba bước so sánh, hiệu chỉnh và fit cuối chỉ dùng Training.
+F2 = 5 × Precision × Recall / (4 × Precision + Recall). F2 là tiêu chí nghiệp vụ đề xuất để ưu tiên giảm bỏ sót đồng thời vẫn cân nhắc cảnh báo nhầm qua Precision. Mức ưu tiên phù hợp phụ thuộc vào chi phí bỏ sót, chi phí thẩm định và năng lực xử lý cảnh báo của từng đơn vị. [4] [5]
 
-| Chỉ số trên 61.503 hồ sơ Test | Giá trị |
-|---|---:|
-| Average Precision | 0,136888 |
-| ROC-AUC | 0,645724 |
-| Accuracy | 0,919272 |
-| Precision | 0 |
-| Recall | 0 |
-| F1 | 0 |
+| Chỉ số | Ngưỡng 0,5 | Tối ưu F1 | Tối ưu F2 |
+|---|---:|---:|---:|
+| Ngưỡng | 0,500 | 0,093 | 0,063 |
+| Accuracy | 0,919271 | 0,760561 | 0,502289 |
+| Precision | 0,000000 | 0,142402 | 0,108634 |
+| Recall | 0,000000 | 0,391440 | 0,716868 |
+| F1 | 0,000000 | 0,208833 | 0,188676 |
+| F2 | 0,000000 | 0,290005 | 0,338179 |
+| Specificity | 1,000000 | 0,792976 | 0,483444 |
+| TP · Phát hiện đúng | 0 | 7.774 | 14.237 |
+| TN · Phân loại đúng lớp 0 | 226.148 | 179.330 | 109.330 |
+| FP · Cảnh báo nhầm | 0 | 46.818 | 116.818 |
+| FN · Bỏ sót | 19.860 | 12.086 | 5.623 |
+| Tỷ lệ cảnh báo trên toàn bộ hồ sơ | 0,00% | 22,19% | 53,27% |
+| Tỷ lệ cảnh báo nhầm trong lớp 0 | 0,00% | 20,70% | 51,66% |
+| Tỷ lệ cảnh báo nhầm trong số cảnh báo | — | 85,76% | 89,14% |
 
-| Nhãn thực tế | Dự đoán 0 | Dự đoán 1 |
-|---|---:|---:|
-| TARGET=0 | 56.538 | 0 |
-| TARGET=1 | 4.965 | 0 |
+Tỷ lệ cảnh báo bằng (TP + FP) / tổng hồ sơ. Tỷ lệ cảnh báo nhầm trong lớp 0 bằng FP / (FP + TN). Tỷ lệ cảnh báo nhầm trong số cảnh báo bằng FP / (TP + FP) và được để trống khi không có cảnh báo.
 
-Ở ngưỡng 0,5, mọi hồ sơ Test được dự đoán lớp 0. Accuracy phản ánh tỷ lệ lớp đa số ở ngưỡng này. AP và ROC-AUC đánh giá khả năng xếp hạng theo xác suất. Dữ liệu Test chỉ được chấm một lần cho ANN. Nhóm rủi ro nghiệp vụ thấp/trung bình/cao cần được xác nhận riêng.
+## Đối chiếu trên tập Test cũ
 
-## Artifact và tái lập
+Dùng lại đúng 61.503 hồ sơ Test của thực nghiệm tháng 11 vì dữ liệu trên máy chỉ có một tập công khai có nhãn. Mã băm ID Test trùng phiên bản `home-credit-dt-svm-ann-20261121`. Đây là kết quả đối chiếu trên tập Test đã từng sử dụng. Lần chạy này tạo xác suất Test một lần sau khi khóa ngưỡng, rồi áp dụng cả ba ngưỡng trên cùng bộ xác suất. `application_test.csv` của Kaggle thiếu nhãn để đánh giá xác nhận. [1]
 
-- `reports/ml-artifacts/versions/home-credit-dt-svm-ann-20261121/` chứa pipeline Joblib, metadata, khóa lựa chọn và toàn bộ tọa độ PR/ROC trong `test_curves.json`. Giao diện lấy tối đa 400 điểm mỗi đường từ API. Manifest đang kích hoạt nằm tại `reports/ml-artifacts/active_model.json`.
-- `reports/ml-audit.json` chứa số thiếu và kiểu dữ liệu từng cột. `reports/ml-retraining.json` chứa chỉ số từng fold, thời gian, cấu hình và Test. CSV, artifact, bản ghi đầu vào mẫu và SQLite kiểm thử thuộc các đường dẫn Git bỏ qua.
-- Đã tải lại artifact qua quy trình kích hoạt. Một hồ sơ Training trả HTTP 200 và xác suất 0,151259913. Đầu vào thiếu trường bắt buộc hoặc có chứa TARGET/ID trả 422.
-- Cách huấn luyện, kích hoạt và khởi chạy có trong [README](../README.md).
+| Chỉ số | Ngưỡng 0,5 | Tối ưu F1 | Tối ưu F2 |
+|---|---:|---:|---:|
+| Ngưỡng | 0,500 | 0,093 | 0,063 |
+| Accuracy | 0,919272 | 0,734923 | 0,453815 |
+| Precision | 0,000000 | 0,137949 | 0,103251 |
+| Recall | 0,000000 | 0,435045 | 0,750252 |
+| F1 | 0,000000 | 0,209475 | 0,181521 |
+| F2 | 0,000000 | 0,304071 | 0,332964 |
+| Specificity | 1,000000 | 0,761258 | 0,427783 |
+| TP · Phát hiện đúng | 0 | 2.160 | 3.725 |
+| TN · Phân loại đúng lớp 0 | 56.538 | 43.040 | 24.186 |
+| FP · Cảnh báo nhầm | 0 | 13.498 | 32.352 |
+| FN · Bỏ sót | 4.965 | 2.805 | 1.240 |
+| Tỷ lệ cảnh báo trên toàn bộ hồ sơ | 0,00% | 25,46% | 58,66% |
+| Tỷ lệ cảnh báo nhầm trong lớp 0 | 0,00% | 23,87% | 57,22% |
+| Tỷ lệ cảnh báo nhầm trong số cảnh báo | — | 86,21% | 89,67% |
 
-## Kiểm thử tích hợp
+Xác suất Test nằm trong khoảng 0,033611–0,384347. Vì mọi giá trị đều nhỏ hơn 0,5, baseline dự đoán 100% là lớp 0 và bỏ sót 4.965 hồ sơ. AP **0,136888** và ROC-AUC **0,645724** dùng chung cho ba ngưỡng, vì xác suất và thứ tự xếp hạng giữ nguyên. Cả hai chỉ số và SHA-256 của Joblib trùng với bản tháng 11 trên môi trường đã chạy.
 
-| Phạm vi | Kết quả |
+Ngưỡng F2 phát hiện **3.725** hồ sơ, bỏ sót **1.240** và cảnh báo nhầm **32.352**. So với ngưỡng F1, nó phát hiện thêm 1.565 hồ sơ lớp 1 và phát sinh thêm 18.854 cảnh báo nhầm. Ở ngưỡng F2, 58,66% hồ sơ được cảnh báo và 89,67% số cảnh báo thuộc lớp 0. Precision khoảng 10,33% giới hạn tính hữu dụng khi khối lượng thẩm định bị giới hạn.
+
+## Artifact và phục vụ
+
+- `reports/ml-artifacts/versions/home-credit-dt-svm-ann-f2-20261203/` chứa Joblib, metadata, khóa lựa chọn, điểm quét Training, đường PR/ROC Test, mẫu Training và nhật ký xác minh khi kích hoạt. `reports/ml-threshold-optimization.json` lưu kết quả thực nghiệm. Bản sao trước thay đổi nằm ở `reports/backups/pre-threshold-20261203/`.
+- `reports/ml-artifacts/active_model.json` trỏ đến phiên bản phục vụ cục bộ. ML Service đọc ngưỡng từ metadata của phiên bản, rồi trả xác suất, nhãn, ngưỡng và phiên bản. Backend lưu các giá trị của từng lần dự đoán và bản phản hồi đầy đủ. Lịch sử đọc lại kết quả đã lưu.
+- Trang Mô hình trình bày đường PR trên Test cũ, đường chỉ số theo 981 ngưỡng trên Training và điểm F2 đã chọn trên từng đồ thị. Nhóm rủi ro thấp, trung bình, cao cần được kiểm chứng riêng. Cách chạy tại [README](../README.md).
+
+## Kiểm thử thực tế
+
+| Kiểm thử | Kết quả |
 |---|---|
-| Pytest ML Service | 29 đạt. Kiểm tra chia dữ liệu, fit trong fold, AP theo đúng loại score, refit, hiệu chỉnh, nạp artifact, 422, 503 và trạng thái lỗi của tác vụ huấn luyện. |
-| Pytest Backend | 37 đạt, bao gồm cầu nối tới ML Service thật, phân quyền, tạo hồ sơ, dự đoán và đọc lịch sử. Một assertion gắn cứng phiên bản v1 đã được cập nhật để đối chiếu với manifest thực tế. |
-| Playwright với API thật | 9 kiểm tra đạt. Đăng nhập, bảng CV đối chiếu từng ô AP với API, Test độc lập, hai biểu đồ, dự đoán, lưu và xem lịch sử trên SQLite cách ly. |
-| Playwright hồi quy giao diện | 110 kiểm tra đạt trên Chromium và Vite, với API giả lập dành riêng cho kiểm thử giao diện. |
-| Khởi động lại | Đã khởi động lại cả backend và ML Service rồi đọc bản ghi đã lưu và dự đoán lại cùng đầu vào. Phiên bản và xác suất khớp với kết quả đã kiểm tra. |
-| Kiểm tra tĩnh | TypeScript type-check, Vite build, biên dịch cú pháp Python, kiểm tra cú pháp JavaScript và `pip check` đều đạt. |
+| Pytest ML Service | 34 đạt với artifact mới. Xác minh fold ngoài chưa vào fit hay hiệu chỉnh, tie-break, chỉ gọi xác suất Test một lần, và nhãn khi xác suất ngay dưới, bằng hoặc ngay trên ngưỡng. Kiểm tra biên dùng xác suất được kiểm soát qua API để đo đúng trường hợp bằng ngưỡng. |
+| Pytest Backend | 38 đạt, gồm các bài tích hợp gọi ML Service thật và lưu/đọc lịch sử trên SQLite. Backend từ chối cặp xác suất/nhãn không nhất quán. |
+| Kiểm tra artifact và API | Nạp lại Joblib, đối chiếu checksum và khóa ngưỡng. `/model/info`, `/model/curves` và mẫu dự đoán trả 200. Trường thiếu, TARGET hoặc ID trái hợp đồng trả 422. Phép thử cố ý đổi ngưỡng trong khóa đã bị từ chối và manifest kiểm thử giữ phiên bản trước. |
+| Playwright với API thật | 14 kiểm tra đạt. Đối chiếu AP, F2 và ngưỡng với API, kiểm tra biểu đồ, điểm đánh dấu và bố cục ở màn hình 390 px, dự đoán từ trang Đánh giá rủi ro và tra cứu dự đoán đã lưu. |
+| Khởi động lại | Khởi động lại ML Service và Backend trong môi trường SQLite cách ly. Bản ghi trước đổi ngưỡng và bản ghi phiên bản mới khớp snapshot. Hai mẫu Training thật trên API có xác suất 0,04543554 và 0,15125991, lần lượt trả lớp 0 và 1 tại ngưỡng 0,063. Backend và ML Service của demo cũng đã nạp phiên bản mới sau khi khởi động lại, với mã băm lịch sử SQLite trước và sau giống nhau. Playwright xác minh thêm trang Mô hình của demo đã hiển thị ngưỡng và biểu đồ mới. |
+| Kiểm tra tĩnh | TypeScript, Vite build, cú pháp Python/JavaScript và `pip check` đã chạy thành công. |
 
-Docker Compose/PostgreSQL chưa được chạy trong môi trường này. Máy có thư mục Docker Desktop nhưng shell không tìm được executable `docker`; WSL trả `E_ACCESSDENIED` khi liệt kê distro. Kiểm thử toàn luồng dùng SQLite hỗ trợ sẵn trong backend. Lượt huấn luyện toàn bộ được chạy qua CLI. API huấn luyện đã được kiểm tra quyền, nhận tác vụ, xung đột và lỗi thiếu dữ liệu; không kích hoạt lượt đánh giá Test toàn bộ thứ hai qua giao diện.
+Kiểm thử tích hợp lần này chạy cục bộ với SQLite. Docker Compose và PostgreSQL chưa được chạy trong đợt kiểm thử này.
+
+## Hạn chế và hướng xác nhận
+
+Sáu đặc trưng hiện có chỉ cho khả năng xếp hạng vừa phải. Hiệu chỉnh sigmoid được fit đúng phân vùng, nhưng lượt này chưa đánh giá độ tin cậy của xác suất trên một tập mới hoặc theo nhóm hồ sơ. Để xác nhận giá trị nghiệp vụ, dùng dữ liệu có nhãn chưa từng sử dụng và so sánh số hồ sơ phát hiện, số bỏ sót và khối lượng cảnh báo với năng lực thẩm định. Giữ ngưỡng đã khóa khi đo trên tập xác nhận. Việc xác lập ngưỡng theo chi phí cần có định nghĩa chi phí FP/FN từ nghiệp vụ trước khi thử trên Training.
+
+## Tài liệu tham khảo
+
+1. [Home Credit Default Risk — dữ liệu cuộc thi](https://www.kaggle.com/competitions/home-credit-default-risk/data).
+2. [Saito và Rehmsmeier (2015) — The Precision-Recall Plot Is More Informative than the ROC Plot When Evaluating Binary Classifiers on Imbalanced Datasets](https://doi.org/10.1371/journal.pone.0118432).
+3. [Scikit-learn 1.6 — Average Precision](https://scikit-learn.org/1.6/modules/generated/sklearn.metrics.average_precision_score.html).
+4. [Scikit-learn 1.6 — F-beta score](https://scikit-learn.org/1.6/modules/generated/sklearn.metrics.fbeta_score.html).
+5. [Scikit-learn — Tuning the decision threshold for class prediction](https://scikit-learn.org/stable/modules/classification_threshold.html).

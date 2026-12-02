@@ -1,11 +1,19 @@
 // Playwright runCode function. Use with the running local test stack and demo accounts.
 async (page) => {
-  const base = "http://localhost:5173";
+  const base = /^https?:/.test(page.url()) ? new URL(page.url()).origin : "http://localhost:5173";
   let api;
   const metric = (value) => value.toLocaleString("vi-VN", {
     minimumFractionDigits: 6,
     maximumFractionDigits: 6,
   });
+  const thresholdText = (value) => Number(value).toLocaleString("vi-VN", {
+    minimumFractionDigits: 3,
+    maximumFractionDigits: 3,
+  });
+  const probabilityText = (value) => (100 * Number(value)).toLocaleString("vi-VN", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }) + "%";
   const checks = [];
   const failedRequests = [];
   const pageErrors = [];
@@ -51,15 +59,40 @@ async (page) => {
       );
     }
     await page.getByText(names[active.algorithm], { exact: true }).first().waitFor();
-    await page.getByText(metric(active.test_metrics.roc_auc), { exact: true }).waitFor();
+    await page.getByText(metric(active.test_metrics.roc_auc), { exact: true }).first().waitFor();
     await page.getByText("Ma trận nhầm lẫn", { exact: true }).waitFor();
     await page.locator("path.recharts-line-curve").nth(1).waitFor();
     const training = page.getByRole("button", { name: "Bắt đầu huấn luyện" });
     const trainingDisabled = page.getByText("Huấn luyện qua giao diện chưa được bật.", { exact: true });
     await training.or(trainingDisabled).waitFor();
     check(true, "Mô hình đang phục vụ, kết quả kiểm thử, PR/ROC và trạng thái huấn luyện");
+    const thresholdComparison = page.getByRole("table").filter({ hasText: "So sánh các ngưỡng trên cùng xác suất kiểm thử" });
+    await thresholdComparison.waitFor();
+    const test = active.test_metrics.threshold_comparison;
+    const comparisons = [test.baseline, test.optimal_f1, test.optimal_f2];
+    const thresholdCells = await thresholdComparison.getByRole("row", { name: /^Ngưỡng / }).getByRole("cell").allTextContents();
+    const f2Cells = await thresholdComparison.getByRole("row", { name: /^F2 / }).getByRole("cell").allTextContents();
+    check(comparisons.every((point, i) => thresholdCells[i] === thresholdText(point.threshold) && f2Cells[i] === metric(point.f2)),
+      "Bảng so sánh hiển thị ngưỡng và F2 khớp metadata");
+    await page.getByText("Đối chiếu trên tập kiểm thử cũ", { exact: false }).waitFor();
+    const thresholdFigure = page.locator("figure").filter({ hasText: "Precision, Recall, F1 và F2 theo ngưỡng" });
+    const prFigure = page.locator("figure").filter({ hasText: "Đường Precision–Recall (PR)" });
+    await thresholdFigure.locator(".recharts-reference-dot").waitFor();
+    await prFigure.locator(".recharts-reference-dot").waitFor();
+    check(await thresholdFigure.locator("path.recharts-line-curve").count() === 4,
+      "Bốn đường chỉ số và hai điểm đánh dấu ngưỡng được vẽ");
+    const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+    check(await thresholdComparison.evaluate((table) => {
+      const wrapper = table.closest(".table-scroll");
+      return wrapper.scrollWidth > wrapper.clientWidth;
+    }),
+      "Trang Mô hình vừa khung điện thoại, bảng cuộn trong vùng riêng");
+    await page.setViewportSize(viewport);
 
-    await page.goto(base + "/customers/new");
+    await page.goto(base + "/risk-assessment");
+    await page.getByRole("button", { name: "Nhập hồ sơ mới" }).click();
     const sample = await page.evaluate(async (url) => {
       const res = await fetch(url, { headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` } });
       if (!res.ok) throw new Error(`Không tải được mẫu Training: ${res.status}`);
@@ -86,14 +119,30 @@ async (page) => {
     const prediction = await scored.json();
     await page.getByRole("heading", { name: `Kết quả đã lưu #${prediction.id}` }).waitFor();
     check(prediction.model_version === active.version && prediction.response_json.probability_calibrated, "Kết quả dùng đúng mô hình và xác suất đã hiệu chỉnh");
+    const probability = Number(prediction.payment_difficulty_probability);
+    const threshold = Number(prediction.classification_threshold);
+    const label = prediction.predicted_payment_difficulty ? "Lớp 1" : "Lớp 0";
+    const resultCard = page.getByRole("region", { name: "Kết quả dự đoán đã lưu" });
+    const resultText = await resultCard.innerText();
+    check(threshold === active.classification_threshold && prediction.predicted_payment_difficulty === (probability >= threshold)
+      && resultText.includes(probabilityText(probability)) && resultText.includes(thresholdText(threshold)) && resultText.includes(label),
+    "Nhãn, xác suất và ngưỡng trên giao diện đánh giá khớp API");
     await page.goto(base + "/predictions");
+    await page.getByRole("searchbox", { name: "Tên hoặc mã hồ sơ" }).fill(name);
+    await page.getByRole("button", { name: "Tìm kiếm" }).click();
     const saved = page.getByRole("row").filter({ hasText: name });
     await saved.waitFor();
-    check((await saved.textContent()).includes(active.version), "Lịch sử lưu đúng phiên bản mô hình");
+    const savedText = await saved.innerText();
+    check(savedText.includes(active.version) && savedText.includes(label)
+      && savedText.includes(thresholdText(threshold)) && savedText.includes(probabilityText(probability)),
+    "Lịch sử lưu đúng phiên bản, ngưỡng, nhãn và xác suất");
+    await saved.getByRole("button", { name: /Xem kết quả số/ }).click();
+    await page.getByRole("heading", { name: `Kết quả đã lưu #${prediction.id}` }).waitFor();
+    check((await resultCard.innerText()).includes(thresholdText(threshold)), "Mở lại chi tiết lịch sử dùng ngưỡng đã lưu");
     check(failedRequests.length === 0 && pageErrors.length === 0, "Không có API lỗi hoặc lỗi JavaScript trong luồng");
     return { passed: checks, caseId: prediction.case_id, predictionId: prediction.id };
   } finally {
     page.off("response", collectResponse);
     page.off("pageerror", collectError);
   }
-};
+}

@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -43,8 +44,11 @@ def test_active_model_api_valid_missing_extra_and_null(active_client):
     assert 0 <= probability <= 1
     assert prediction["other_outcome_probability"] == pytest.approx(1 - probability)
     assert prediction["probability_calibrated"]
-    assert prediction["classification_threshold"] == 0.5
-    assert prediction["predicted_payment_difficulty"] == (probability >= 0.5)
+    metadata = client.get("/model/info").json()
+    threshold = metadata["classification_threshold"]
+    assert prediction["classification_threshold"] == threshold
+    assert prediction["predicted_payment_difficulty"] == (probability >= threshold)
+    assert prediction["model_version"] == metadata["version"]
     assert prediction["shap_explanation"] == []
     assert "repayment_probability" not in prediction
     assert client.post("/predict", json={**sample, "TARGET": 1}).status_code == 422
@@ -78,15 +82,22 @@ def test_full_training_orchestration_locks_before_test_and_never_activates(tmp_p
     real_evaluate = train.evaluate_on_test
     calls = []
 
-    def evaluate(fitted, test, *, curves):
-        assert (tmp_path / "versions" / "fixture-v1" / "selection_lock.json").exists()
+    def evaluate(fitted, test, *, threshold, thresholds, curves):
+        lock_path = tmp_path / "versions" / "fixture-v1" / "selection_lock.json"
+        lock = json.loads(lock_path.read_text())
+        assert lock["classification_threshold"] == threshold == thresholds["optimal_f2"]
+        assert lock["threshold_optimization"]["optimal_f1"]["threshold"] == thresholds["optimal_f1"]
         calls.append(len(test.y))
-        return real_evaluate(fitted, test, curves=curves)
+        return real_evaluate(fitted, test, threshold=threshold, thresholds=thresholds, curves=curves)
 
     monkeypatch.setattr(train, "evaluate_on_test", evaluate)
     metadata = train.train_version(frame, "fixture-v1", tmp_path)
     assert calls == [50]
     assert metadata["test_evaluation_count"] == 1
+    assert metadata["test_evaluation_scope"] == "reused_internal_test_split"
+    comparison = metadata["test_metrics"]["threshold_comparison"]
+    assert comparison["baseline"]["threshold"] == train.BASELINE_THRESHOLD
+    assert comparison["optimal_f2"]["confusion_matrix"] == metadata["test_metrics"]["confusion_matrix"]
     pipeline, info = scoring.load_bundle(tmp_path / "versions" / "fixture-v1")
     assert info["refit"]["rows"] == 200
     assert len(pipeline.predict_proba(frame[FEATURES].iloc[:1])) == 1
@@ -94,3 +105,19 @@ def test_full_training_orchestration_locks_before_test_and_never_activates(tmp_p
     with pytest.raises(FileExistsError):
         train.train_version(frame, "fixture-v1", tmp_path)
     assert calls == [50]
+
+
+@pytest.mark.parametrize("direction,expected", [(-1, False), (0, True), (1, True)])
+def test_prediction_endpoint_includes_equality_at_active_threshold(active_client, monkeypatch, direction, expected):
+    client, sample = active_client
+    pipeline, info, _ = scoring._active_bundle()
+    threshold = info["classification_threshold"]
+    probability = threshold
+    if direction:
+        probability = np.nextafter(threshold, direction * np.inf)
+    monkeypatch.setattr(pipeline, "predict_proba", lambda _frame: np.array([[1 - probability, probability]]))
+    response = client.post("/predict", json=sample)
+    assert response.status_code == 200
+    assert response.json()["payment_difficulty_probability"] == probability
+    assert response.json()["classification_threshold"] == threshold
+    assert response.json()["predicted_payment_difficulty"] is expected

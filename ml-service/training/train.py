@@ -24,8 +24,7 @@ import pandas as pd
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.metrics import (
-    accuracy_score, average_precision_score, confusion_matrix, f1_score,
-    precision_recall_curve, precision_score, recall_score, roc_auc_score, roc_curve,
+    average_precision_score, confusion_matrix, precision_recall_curve, roc_auc_score, roc_curve,
 )
 from sklearn.model_selection import StratifiedKFold, train_test_split
 from sklearn.neural_network import MLPClassifier
@@ -55,7 +54,8 @@ CONFIGURATIONS = {
         {"hidden_layer_sizes": (24, 12), "alpha": 0.01},
     ],
 }
-CLASSIFICATION_THRESHOLD = 0.5  # Fixed before any Test evaluation; no Test tuning.
+BASELINE_THRESHOLD = 0.5
+THRESHOLD_POLICY = "max_training_oof_f2_then_precision_then_higher_threshold"
 SELECTION_POLICY = "max CV mean AP; exact ties use candidate order (DecisionTree, LinearSVM, ANN)"
 CALIBRATION = {"method": "sigmoid", "n_splits": 3, "random_state": 42, "ensemble": False}
 
@@ -247,34 +247,115 @@ def refit_selected_on_training(
     """Fit out-of-fold sigmoid calibration, then a fresh base pipeline on all Training."""
     _validate_training(training, min_per_class=CALIBRATION["n_splits"])
     pipe = _new_pipeline(selected_name, profile=profile, candidate=candidate)
-    cv = StratifiedKFold(n_splits=CALIBRATION["n_splits"], shuffle=True, random_state=42)
-    calibrated = CalibratedClassifierCV(pipe, method="sigmoid", cv=cv, ensemble=False, n_jobs=1)
+    cv = StratifiedKFold(n_splits=CALIBRATION["n_splits"], shuffle=True, random_state=CALIBRATION["random_state"])
+    calibrated = CalibratedClassifierCV(
+        pipe, method=CALIBRATION["method"], cv=cv, ensemble=CALIBRATION["ensemble"], n_jobs=1,
+    )
     seconds, convergence = _fit(calibrated, training.x, training.y)
     return RefitModel(calibrated, selected_name, training.record_ids.copy(), profile, seconds, convergence)
 
 
-def evaluate_on_test(fitted: RefitModel, test: HeldOutTest, *, threshold=CLASSIFICATION_THRESHOLD, curves=None) -> dict:
-    """Evaluate the frozen classifier on its independent holdout."""
+def _rates(tn: int, fp: int, fn: int, tp: int, threshold: float) -> dict:
+    def ratio(numerator, denominator):
+        return numerator / denominator if denominator else 0.0
+
+    rows = tn + fp + fn + tp
+    return {
+        "threshold": threshold, "accuracy": ratio(tp + tn, rows),
+        "precision": ratio(tp, tp + fp), "recall": ratio(tp, tp + fn),
+        "f1": ratio(2 * tp, 2 * tp + fp + fn),
+        "f2": ratio(5 * tp, 5 * tp + fp + 4 * fn),
+        "specificity": ratio(tn, tn + fp),
+        "false_positive_rate": ratio(fp, fp + tn),
+        "alert_rate": ratio(tp + fp, rows),
+        "false_discovery_rate": ratio(fp, tp + fp) if tp + fp else None,
+        "confusion_matrix": [[tn, fp], [fn, tp]],
+    }
+
+
+def threshold_sweep(y_true, probabilities) -> list[dict]:
+    """Count positives and negatives at every grid point, including equality."""
+    order = np.argsort(probabilities)
+    sorted_scores = np.asarray(probabilities)[order]
+    positive_prefix = np.r_[0, np.cumsum(np.asarray(y_true)[order], dtype=np.int64)]
+    thresholds = np.arange(10, 991) / 1000
+    positions = np.searchsorted(sorted_scores, thresholds, side="left")
+    positives = int(positive_prefix[-1])
+    negatives = len(sorted_scores) - positives
+    results = []
+    for threshold, position in zip(thresholds, positions):
+        fn = int(positive_prefix[position])
+        tn = int(position) - fn
+        results.append(_rates(tn, negatives - tn, fn, positives - fn, float(threshold)))
+    return results
+
+
+def best_threshold(results: list[dict], metric: str) -> dict:
+    return max(results, key=lambda row: (row[metric], row["precision"], row["threshold"]))
+
+
+def optimize_on_training(training: TrainingData, name: str, *, candidate: int, progress=None) -> tuple[dict, list[dict]]:
+    """Each outer validation fold is excluded from base fits and calibration."""
+    _validate_training(training, min_per_class=5)
+    outer = {"n_splits": 5, "shuffle": True, "random_state": 43}
+    oof = np.full(len(training.y), np.nan)
+    fold_details = []
+    for fold, (fit, valid) in enumerate(StratifiedKFold(**outer).split(training.x, training.y), 1):
+        subset = TrainingData(training.x.iloc[fit], training.y.iloc[fit], training.record_ids[fit])
+        fitted = refit_selected_on_training(subset, name, candidate=candidate)
+        oof[valid] = fitted.pipeline.predict_proba(training.x.iloc[valid])[:, 1]
+        fold_details.append({
+            "fold": fold, "fit_rows": len(fit), "validation_rows": len(valid),
+            "fit_ids_sha256": _partition_digest(subset.record_ids),
+            "validation_ids_sha256": _partition_digest(training.record_ids[valid]),
+            "fit_seconds": fitted.fit_seconds, "convergence_warnings": fitted.convergence_warnings,
+        })
+        message = f"Threshold OOF fold {fold}/{outer['n_splits']}"
+        print(message, file=sys.stderr, flush=True)
+        if progress:
+            progress(message)
+    if not np.isfinite(oof).all() or np.any((oof < 0) | (oof > 1)):
+        raise ValueError("Incomplete or invalid calibrated OOF probabilities")
+    sweep = threshold_sweep(training.y, oof)
+    return {
+        "policy": THRESHOLD_POLICY, "criterion": "F2", "dataset": "training_oof",
+        "outer_cv": outer, "inner_calibration": CALIBRATION, "folds": fold_details,
+        "rows": len(oof), "grid": {"min": 0.01, "max": 0.99, "step": 0.001, "count": len(sweep)},
+        "baseline": next(row for row in sweep if row["threshold"] == BASELINE_THRESHOLD),
+        "optimal_f1": best_threshold(sweep, "f1"), "optimal_f2": best_threshold(sweep, "f2"),
+        "curve_file": "training_threshold_curve.json",
+    }, sweep
+
+
+def evaluate_on_test(fitted: RefitModel, test: HeldOutTest, *, threshold=BASELINE_THRESHOLD,
+                     thresholds=None, curves=None) -> dict:
+    """Score this partition once, applying all pre-locked thresholds to the same probabilities."""
     if not isinstance(test, HeldOutTest):
         raise TypeError("Evaluation requires a separate HeldOutTest partition")
     if np.intersect1d(fitted.training_record_ids, test.record_ids).size:
         raise ValueError("Test IDs overlap the refit Training partition")
     probabilities = fitted.pipeline.predict_proba(test.x)[:, 1]
-    labels = probabilities >= threshold
+
+    def at_threshold(value):
+        tn, fp, fn, tp = confusion_matrix(test.y, probabilities >= value, labels=[0, 1]).ravel()
+        return _rates(int(tn), int(fp), int(fn), int(tp), value)
+
     if curves is not None:
         precision, recall, _ = precision_recall_curve(test.y, probabilities)
         fpr, tpr, _ = roc_curve(test.y, probabilities)
         curves.update(pr={"recall": recall.tolist(), "precision": precision.tolist()},
                       roc={"fpr": fpr.tolist(), "tpr": tpr.tolist()})
-    return {
+    result = {
         "model": fitted.model_name, "rows": len(test.x),
-        **probability_metrics(test.y, probabilities),
-        "threshold": threshold, "accuracy": float(accuracy_score(test.y, labels)),
-        "precision": float(precision_score(test.y, labels, zero_division=0)),
-        "recall": float(recall_score(test.y, labels, zero_division=0)),
-        "f1": float(f1_score(test.y, labels, zero_division=0)),
-        "confusion_matrix": confusion_matrix(test.y, labels, labels=[0, 1]).tolist(),
+        **probability_metrics(test.y, probabilities), **at_threshold(threshold),
+        "probability_summary": {
+            "min": float(probabilities.min()), "max": float(probabilities.max()),
+            "mean": float(probabilities.mean()),
+        },
     }
+    if thresholds is not None:
+        result["threshold_comparison"] = {key: at_threshold(value) for key, value in thresholds.items()}
+    return result
 
 
 def resolve_csv(explicit, env_name: str, filename: str, data_dir=None) -> Path:
@@ -420,10 +501,15 @@ def train_version(frame, version: str, artifact_root=None, *, partitions=None, p
     selected = cv["selected_model"]
     best = cv["models"][selected]
     risk_review = {"status": "not_validated", "reason": "Business risk bands require separate outcome validation."}
-    lock = {"cv": cv, "selected_model": selected, "classification_threshold": CLASSIFICATION_THRESHOLD,
-            "threshold_policy": "fixed_0.5_before_test", "probability_calibration": CALIBRATION}
+    optimization, sweep = optimize_on_training(training, selected, candidate=best["candidate"], progress=progress)
+    thresholds = {name: optimization[name]["threshold"] for name in ("baseline", "optimal_f1", "optimal_f2")}
+    threshold = thresholds["optimal_f2"]
+    (destination / optimization["curve_file"]).write_text(json.dumps(sweep, separators=(",", ":")), encoding="utf-8")
+    lock = {"cv": cv, "selected_model": selected, "classification_threshold": threshold,
+            "threshold_policy": THRESHOLD_POLICY, "probability_calibration": CALIBRATION,
+            "threshold_optimization": optimization}
     (destination / "selection_lock.json").write_text(json.dumps(lock, indent=2), encoding="utf-8")
-    message = f"Selection locked: {selected}; threshold=0.5. Refitting Training only."
+    message = f"Selection locked: {selected}; F2 threshold={threshold:.3f}; F1 threshold={thresholds['optimal_f1']:.3f}. Refitting Training only."
     print(message, file=sys.stderr, flush=True)
     if progress:
         progress(message)
@@ -431,12 +517,12 @@ def train_version(frame, version: str, artifact_root=None, *, partitions=None, p
     binary = destination / "credit_pipeline.joblib"
     joblib.dump(fitted.pipeline, binary)
     if progress:
-        progress("Evaluating the selected model on independent Test")
+        progress("Evaluating frozen thresholds on the existing Test split")
     (destination / "test_evaluation_started.txt").write_text(datetime.now(timezone.utc).isoformat(), encoding="utf-8")
     curves = {}
-    test_metrics = evaluate_on_test(fitted, test, curves=curves)
+    test_metrics = evaluate_on_test(fitted, test, threshold=threshold, thresholds=thresholds, curves=curves)
     (destination / "test_curves.json").write_text(json.dumps(curves, separators=(",", ":")), encoding="utf-8")
-    print("Independent Test evaluated once.", file=sys.stderr, flush=True)
+    print("Existing Test split evaluated once.", file=sys.stderr, flush=True)
     sample = training.x.iloc[0].astype(object).where(training.x.iloc[0].notna(), None).to_dict()
     sample["amount_unit"] = "HOME_CREDIT_SOURCE"
     (destination / "sample_request.json").write_text(json.dumps(sample, indent=2), encoding="utf-8")
@@ -448,7 +534,8 @@ def train_version(frame, version: str, artifact_root=None, *, partitions=None, p
         "n_rows": len(frame), "training_rows": len(training.y), "test_rows": len(test.y),
         "split": {"test_size": 0.2, "stratify": TARGET, "random_state": 42},
         "cv_results": cv, "selection_policy": SELECTION_POLICY,
-        "classification_threshold": CLASSIFICATION_THRESHOLD, "threshold_policy": "fixed_0.5_before_test",
+        "classification_threshold": threshold, "threshold_policy": THRESHOLD_POLICY,
+        "threshold_optimization": optimization, "test_evaluation_scope": "reused_internal_test_split",
         "test_metrics": test_metrics, "test_evaluation_count": 1,
         "risk_bands": risk_review, "probability_calibrated": True, "probability_calibration": CALIBRATION,
         "parameters": best["parameters"],

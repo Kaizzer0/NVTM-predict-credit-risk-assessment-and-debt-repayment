@@ -29,7 +29,7 @@ của dòng CSV ban đầu, không tự biến thành ground truth cho đầu v�
    loại hợp đồng từ dữ liệu thật. Không hiển thị số tiền Home Credit như VND.
 4. Kiểm tra hoặc chỉnh đầu vào, rồi bấm **Dự đoán và lưu kết quả**.
 5. Kết quả lưu theo đúng hồ sơ, cùng snapshot đầu vào, revision, model version,
-   nguồn mô hình, ngưỡng và thời gian. Xem lại trong hồ sơ hoặc **Lịch sử dự đoán**.
+   nguồn mô hình, xác suất, nhãn 0/1, ngưỡng và thời gian. Xem lại trong hồ sơ hoặc **Lịch sử dự đoán**.
 6. Muốn thêm hồ sơ riêng: **Thêm hồ sơ khách hàng**, nhập tên/mã và các giá trị thật
    theo hợp đồng mô hình. Không tự suy từ thu nhập tháng hoặc các mặc định demo cũ.
 
@@ -39,9 +39,9 @@ khách hàng không cần tài khoản. Hồ sơ bị sửa sẽ làm kết qu�
 Mỗi kết quả lịch sử vẫn giữ snapshot riêng. Request revision cũ trả 409, lỗi ML không
 tạo kết quả giả. API kiểm tra đầu vào trực tiếp bằng schema canonical của ML Service.
 
-Đầu ra giữ đúng sự kiện khó khăn thanh toán Home Credit. Xác suất chưa hiệu chỉnh,
-không gán nhóm rủi ro cũ 0.20/0.45. Không đưa TARGET/SK_ID_CURR vào mô hình.
-Pipeline, tiêu chí chọn AP và kết quả Test ở bước trước không bị thay đổi.
+Phiên bản hiện hành hiệu chỉnh xác suất trên Training. Ngưỡng theo metadata gán lớp 1
+khi xác suất đạt hoặc vượt ngưỡng. Các mức rủi ro thấp, trung bình và cao cần dữ liệu xác nhận riêng.
+TARGET và SK_ID_CURR nằm ngoài đầu vào mô hình. Test cũ được dùng để đối chiếu kết quả của các ngưỡng đã khóa.
 
 ## Lưu trữ và API
 

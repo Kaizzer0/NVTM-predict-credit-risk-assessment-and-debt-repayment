@@ -2,7 +2,8 @@
 
 **Đề tài:** Xây dựng hệ thống hỗ trợ đánh giá rủi ro tín dụng và dự đoán khả năng trả nợ bằng máy học  
 **Chuyên ngành:** Kỹ thuật Phần mềm  
-**Môi trường triển khai:** Docker Compose, React, FastAPI, PostgreSQL, XGBoost/SHAP  
+**Môi trường triển khai:** Docker Compose, React, FastAPI, PostgreSQL, scikit-learn
+
 
 ---
 
@@ -16,7 +17,7 @@ Trong hoạt động tín dụng bán lẻ và tài chính tiêu dùng, đánh g
 
 ### 1.2. Mục tiêu nghiên cứu và phát triển
 - Xây dựng hệ thống phần mềm hỗ trợ ra quyết định tín dụng hoàn chỉnh từ giao diện người dùng, backend quản lý đến dịch vụ máy học độc lập.
-- Áp dụng các thuật toán máy học hiện đại (Logistic Regression, Random Forest, XGBoost) để dự đoán xác suất vỡ nợ (Probability of Default).
+- So sánh Decision Tree, Linear SVM và ANN để ước lượng xác suất gặp khó khăn thanh toán theo nhãn Home Credit.
 - Tích hợp công nghệ giải thích mô hình **SHAP (SHapley Additive exPlanations)** để giải thích rõ ràng từng yếu tố tác động (tăng/giảm rủi ro) bằng ngôn ngữ tiếng Việt trực quan.
 - Quy đổi xác suất sang điểm tín dụng mô phỏng (300 - 850) và phân loại nhóm rủi ro (LOW_RISK, MEDIUM_RISK, HIGH_RISK) theo các ngưỡng cấu hình linh hoạt.
 
@@ -62,7 +63,7 @@ Hệ thống được thiết kế theo kiến trúc hướng dịch vụ với 
 ### 2.2. Công nghệ bắt buộc sử dụng
 - **Frontend:** React 18, Vite, TypeScript, TailwindCSS, Axios, Recharts.
 - **Backend:** Python 3.11, FastAPI, SQLAlchemy 2.0, Pydantic v2, Passlib/Bcrypt, Python-jose.
-- **ML Service:** FastAPI, scikit-learn, XGBoost, pandas, NumPy, SHAP, Matplotlib, Joblib.
+- **ML Service:** FastAPI, scikit-learn, pandas, NumPy, Joblib.
 - **Cơ sở dữ liệu:** PostgreSQL 16 (hỗ trợ SQLite cho demo độc lập).
 - **Điều phối container:** Docker và Docker Compose.
 - **Kiểm thử tự động:** Pytest (kiểm thử đơn vị và tích hợp API).
@@ -100,24 +101,19 @@ Hệ thống được thiết kế theo kiến trúc hướng dịch vụ với 
     chỉ học trung vị, chuẩn hóa và danh mục trên các fold fit.
 
 ### 4.2. Huấn luyện và lựa chọn mô hình
-- Dữ liệu được chia theo tỷ lệ 80/20 với phương pháp **Stratified Train/Test Split** nhằm bảo toàn phân phối nhãn.
-- Áp dụng kỹ thuật cân bằng lớp bằng trọng số `scale_pos_weight` hoặc `class_weight='balanced'`.
-- So sánh 3 thuật toán:
-  1. **Logistic Regression:** Mô hình tuyến tính baseline.
-  2. **Random Forest Classifier:** Mô hình tập hợp cây quyết định phân tán.
-  3. **XGBoost Classifier:** Thuật toán tăng cường độ dốc (Gradient Boosting) tối ưu.
-- **Tiêu chuẩn lựa chọn:** AP trung bình 5-fold trên 80% Training cao nhất. Hòa thì
-  ROC-AUC trung bình, vẫn hòa thì theo Logistic Regression → Random Forest → XGBoost.
-  AP được tính bằng average_precision_score từ xác suất lớp 1. Không dùng công thức
-  điểm tổng hợp. Test 20% chỉ đánh giá một lần sau khi chọn và refit, ở ngưỡng cố định 0,5.
-- Kết quả thật, CV mean/std và Test độc lập: [Home Credit release](home_credit_release.md).
+- Chia phân tầng theo nhãn với tỷ lệ Training/Test 80/20 và `random_state=42`.
+- So sánh Decision Tree, Linear SVM và ANN qua 5 fold Training. Chọn cấu hình có Mean AP cao nhất.
+- Tạo xác suất ngoài fold đã hiệu chỉnh trên Training bằng kiểm định chéo lồng nhau, khóa ngưỡng
+  ưu tiên F2 và ngưỡng F1 để đối chiếu. Sau khi fit lại trên toàn bộ Training, chạy đối chiếu trên
+  Test cũ với cả hai ngưỡng đã khóa và ngưỡng 0,5.
+- Kết quả và giới hạn sử dụng được trình bày trong [báo cáo thực nghiệm](ml_retraining_report.md).
 
 ### 4.3. Công thức tính điểm tín dụng mô phỏng
 $$\text{CreditScore} = \text{round}\left(\max\left(300, \min\left(850, 850 - 550 \times \text{default\_probability}\right)\right)\right)$$
 
 - **Ngưỡng phân nhóm rủi ro:**
   Các ngưỡng bên dưới chỉ thuộc dữ liệu mô phỏng cũ; không áp dụng cho Home Credit.
-  Mô hình mới trả NOT_VALIDATED sau kiểm tra OOF trên Training; xác suất chưa hiệu chỉnh.
+  Phiên bản hiện hành hiệu chỉnh xác suất trên Training và trả trạng thái phân nhóm `NOT_VALIDATED`.
   - $\text{default\_probability} < 0.20$: **LOW_RISK** (Rủi ro thấp, đề xuất duyệt).
   - $0.20 \le \text{default\_probability} < 0.45$: **MEDIUM_RISK** (Rủi ro trung bình, cần thẩm định bổ sung).
   - $\text{default\_probability} \ge 0.45$: **HIGH_RISK** (Rủi ro cao, cảnh báo nợ xấu).

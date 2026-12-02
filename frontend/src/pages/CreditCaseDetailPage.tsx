@@ -13,8 +13,8 @@ import {
 } from "../components/UI";
 import { useReadRequest } from "../hooks/useReadRequest";
 import type { CreditCase, CasePrediction } from "../creditTypes";
-import { pct } from "../utils/format";
-import { creditLabel, creditValueLabel, homeCreditAmountNote, modelLabels } from "../utils/creditLabels";
+import { formatNumber, pct } from "../utils/format";
+import { creditLabel, creditValueLabel, homeCreditAmountNote, modelLabels, paymentDifficultyLabel } from "../utils/creditLabels";
 export function CreditCaseDetailPage({
   mode = "loans",
 }: {
@@ -146,7 +146,8 @@ export function CreditCaseDetailPage({
                   <tr>
                     <th scope="col">Thời gian</th>
                     <th scope="col">Đầu vào</th>
-                    <th scope="col">Rủi ro khó khăn thanh toán</th>
+                    <th scope="col">Xác suất gặp khó khăn thanh toán</th>
+                    <th scope="col">Ngưỡng và nhãn đã lưu</th>
                     <th scope="col">Mô hình</th>
                     <th scope="col">Thao tác</th>
                   </tr>
@@ -167,6 +168,10 @@ export function CreditCaseDetailPage({
                       <td>Phiên bản {prediction.input_revision}</td>
                       <td className="font-semibold tabular-nums">
                         {pct(prediction.payment_difficulty_probability)}
+                      </td>
+                      <td className="min-w-44">
+                        <span>{paymentDifficultyLabel(prediction.predicted_payment_difficulty)}</span>
+                        <p className="mt-1 text-xs text-muted">Ngưỡng {formatNumber(Number(prediction.classification_threshold), 3)}</p>
                       </td>
                       <td>
                         {modelLabels[prediction.algorithm] ?? prediction.algorithm}

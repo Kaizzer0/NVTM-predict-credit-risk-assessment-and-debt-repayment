@@ -4,6 +4,7 @@ import sys
 
 import numpy as np
 import pytest
+from sklearn.metrics import confusion_matrix, fbeta_score
 from sklearn.model_selection import StratifiedKFold
 
 from app.home_credit_features import FEATURES
@@ -170,8 +171,19 @@ def test_refit_and_test_evaluation_are_separate_stages(monkeypatch, real_sample,
     metrics = train.evaluate_on_test(fitted, test)
     assert len(calls) == before  # evaluate only transforms/predicts; no fit.
     assert metrics["rows"] == 50
-    assert set(metrics) == {"model", "rows", "ap", "roc_auc", "threshold", "precision", "recall", "f1", "confusion_matrix", "accuracy"}
-    assert metrics["threshold"] == 0.5
+    assert metrics["threshold"] == train.BASELINE_THRESHOLD
+    assert metrics["f2"] == pytest.approx(fbeta_score(test.y, probabilities[:, 1] >= metrics["threshold"], beta=2, zero_division=0))
+    scored = []
+
+    def predict_once(x):
+        scored.append(len(x))
+        return probabilities
+
+    monkeypatch.setattr(fitted.pipeline, "predict_proba", predict_once)
+    comparison = train.evaluate_on_test(fitted, test, threshold=0.12, thresholds={"baseline": 0.5, "optimal_f2": 0.12})
+    assert scored == [50]
+    assert comparison["ap"] == metrics["ap"] and comparison["roc_auc"] == metrics["roc_auc"]
+    assert comparison["threshold_comparison"]["baseline"]["confusion_matrix"] == metrics["confusion_matrix"]
     with pytest.raises(ValueError, match="overlap"):
         train.evaluate_on_test(fitted, train.HeldOutTest(training.x, training.y, training.record_ids))
 
@@ -199,3 +211,62 @@ def test_cv_cli_never_evaluates_or_exports(monkeypatch, real_sample, mode):
     _, held_out = train.split_training_test(real_sample)
     assert len(seen) == 1 and len(seen[0]) == (150 if mode == "cv-smoke" else 200)
     assert not set(seen[0]) & set(held_out.record_ids)
+
+
+def test_threshold_optimization_keeps_outer_validation_out_of_calibration_and_base_fit(monkeypatch, real_sample):
+    training, test = train.split_training_test(real_sample)
+    calibration_inputs = []
+    base_inputs = []
+    predicted = []
+    original_fit = train.CalibratedClassifierCV.fit
+    original_base_fit = train.Pipeline.fit
+    original_predict = train.CalibratedClassifierCV.predict_proba
+
+    def track_fit(self, x, y, **kwargs):
+        calibration_inputs.append(set(x.index))
+        return original_fit(self, x, y, **kwargs)
+
+    def track_base_fit(self, x, y, **kwargs):
+        base_inputs.append(set(x.index))
+        return original_base_fit(self, x, y, **kwargs)
+
+    def track_predict(self, x):
+        predicted.append(set(x.index))
+        return original_predict(self, x)
+
+    monkeypatch.setattr(train.CalibratedClassifierCV, "fit", track_fit)
+    monkeypatch.setattr(train.Pipeline, "fit", track_base_fit)
+    monkeypatch.setattr(train.CalibratedClassifierCV, "predict_proba", track_predict)
+    optimization, sweep = train.optimize_on_training(training, "DecisionTree", candidate=0)
+    assert len(predicted) == len(calibration_inputs) == 5
+    assert len(base_inputs) == 20
+    for fold, (fit, valid) in enumerate(zip(calibration_inputs, predicted)):
+        assert not fit & valid and fit | valid == set(training.x.index)
+        assert not (fit | valid) & set(test.x.index)
+        assert all(inner <= fit for inner in base_inputs[4 * fold:4 * (fold + 1)])
+    assert len(set.union(*predicted)) == sum(map(len, predicted)) == len(training.x)
+    assert len(sweep) == 981
+    assert optimization["optimal_f2"] == train.best_threshold(sweep, "f2")
+    with pytest.raises(TypeError):
+        train.optimize_on_training(test, "DecisionTree", candidate=0)
+
+
+def test_grid_metrics_and_exact_tie_breaks():
+    labels = np.array([0, 1, 0, 1])
+    scores = np.array([0.01, 0.1, 0.1, 0.99])
+    sweep = train.threshold_sweep(labels, scores)
+    assert (len(sweep), sweep[0]["threshold"], sweep[-1]["threshold"]) == (981, 0.01, 0.99)
+    point = sweep[90]
+    assert point["threshold"] == 0.1 and point["confusion_matrix"] == [[1, 1], [0, 2]]
+    for point in (sweep[0], point, sweep[-1]):
+        predictions = scores >= point["threshold"]
+        assert point["f2"] == pytest.approx(fbeta_score(labels, predictions, beta=2))
+        assert point["confusion_matrix"] == confusion_matrix(labels, predictions).tolist()
+    tied = [
+        {"f2": 0.25, "precision": 0.2, "threshold": 0.2},
+        {"f2": 0.25, "precision": 0.2, "threshold": 0.4},
+        {"f2": 0.25, "precision": 0.3, "threshold": 0.3},
+        {"f2": 0.25, "precision": 0.3, "threshold": 0.35},
+        {"f2": 0.24, "precision": 0.8, "threshold": 0.8},
+    ]
+    assert train.best_threshold(tied, "f2") == tied[3]

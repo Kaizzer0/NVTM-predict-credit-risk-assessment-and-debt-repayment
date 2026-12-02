@@ -122,14 +122,24 @@ def score_case(case_id: int, payload: CreditCaseScore, db: Session = Depends(get
     # The label/identifier never enter the model payload; only the saved inputs do.
     if not result.get("data_source", "").startswith("Home Credit") or result.get("risk_level") != "NOT_VALIDATED":
         raise AppError("ML Service trả nguồn mô hình hoặc quy tắc phân nhóm không tương thích", 503)
+    probability = result.get("payment_difficulty_probability")
+    threshold = result.get("classification_threshold")
+    label = result.get("predicted_payment_difficulty")
+    if (
+        type(probability) not in (int, float) or not 0 <= probability <= 1
+        or type(threshold) not in (int, float) or not 0 <= threshold <= 1
+        or type(label) is not bool or label != (probability >= threshold)
+        or not isinstance(result.get("model_version"), str) or not result["model_version"]
+    ):
+        raise AppError("ML Service trả kết quả dự đoán không nhất quán", 503)
     db.refresh(case)
     if case.input_revision != payload.expected_revision:
         raise AppError("Hồ sơ thay đổi trong khi dự đoán; chưa lưu kết quả. Hãy thử lại.", 409, "STALE_CREDIT_INPUT")
     prediction = CreditPrediction(
         case_id=case.id, input_revision=payload.expected_revision, inputs_snapshot=inputs,
         model_version=result["model_version"], algorithm=result["algorithm"], data_source=result["data_source"],
-        payment_difficulty_probability=result["payment_difficulty_probability"],
-        predicted_payment_difficulty=result["predicted_payment_difficulty"], classification_threshold=result["classification_threshold"],
+        payment_difficulty_probability=probability,
+        predicted_payment_difficulty=label, classification_threshold=threshold,
         risk_level=result["risk_level"], credit_score=result["credit_score"], response_json=result, created_by=current.id,
     )
     db.add(prediction)

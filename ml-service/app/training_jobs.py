@@ -35,7 +35,7 @@ def _run(version, root):
                     continue
                 tail = (tail + [line])[-12:]
                 logger.info("Training %s: %s", version, line)
-                if line.startswith(("CV ", "Selection locked", "Independent Test")):
+                if line.startswith(("CV ", "Threshold OOF", "Selection locked", "Existing Test")):
                     with _LOCK:
                         _STATUS["message"] = line
                         _STATUS["completed_folds"] += int(line.startswith("CV "))

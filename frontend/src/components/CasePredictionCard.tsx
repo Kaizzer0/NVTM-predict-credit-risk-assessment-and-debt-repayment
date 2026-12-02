@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { CasePrediction } from "../creditTypes";
 import { formatNumber, pct } from "../utils/format";
-import { creditLabel, creditValueLabel, homeCreditAmountNote, modelLabels } from "../utils/creditLabels";
+import { creditLabel, creditValueLabel, homeCreditAmountNote, modelLabels, paymentDifficultyLabel } from "../utils/creditLabels";
 export function CasePredictionCard({
   prediction,
   revision,
@@ -42,25 +42,22 @@ export function CasePredictionCard({
       )}
       <div className="rounded-lg bg-brand-50 p-4 sm:p-5">
         <p className="text-sm font-medium text-brand-900">
-          Rủi ro gặp khó khăn thanh toán
+          Xác suất gặp khó khăn thanh toán
         </p>
         <p className="mt-2 text-4xl font-semibold tabular-nums text-brand-700">
           {pct(prediction.payment_difficulty_probability)}
         </p>
         <p className="mt-3 text-sm text-brand-900">
-          Phân loại ở ngưỡng {formatNumber(Number(prediction.classification_threshold))}{" · "}
-          <strong>
-            {prediction.predicted_payment_difficulty
-              ? "Gặp khó khăn thanh toán"
-              : "Thuộc nhóm còn lại"}
-          </strong>
+          Ngưỡng đã dùng {formatNumber(Number(prediction.classification_threshold), 3)}{" · "}
+          <strong>{paymentDifficultyLabel(prediction.predicted_payment_difficulty)}</strong>
         </p>
       </div>
       <p className="text-sm text-muted">
         {prediction.response_json.probability_calibrated
           ? "Xác suất đã được hiệu chỉnh trên tập huấn luyện."
           : "Xác suất của lần dự đoán này chưa được hiệu chỉnh."}{" "}
-        Nhóm thấp/trung bình/cao chưa được xác nhận.
+        Mô hình gán lớp 1 khi xác suất đạt hoặc vượt ngưỡng, và gán lớp 0 khi xác suất thấp hơn ngưỡng.
+        Nhóm rủi ro thấp, trung bình và cao cần được xác nhận riêng.
       </p>
       <dl className="detail-grid">
         <div>

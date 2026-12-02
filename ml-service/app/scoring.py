@@ -36,6 +36,9 @@ def load_bundle(directory: Path):
         raise ValueError("Model source or positive class does not match Home Credit")
     if info.get("algorithm") not in {"DecisionTree", "LinearSVM", "ANN"} or not info.get("probability_calibrated"):
         raise ValueError("Train and activate a calibrated DecisionTree, LinearSVM or ANN artifact")
+    threshold = info.get("classification_threshold")
+    if type(threshold) not in (int, float) or not 0 <= threshold <= 1:
+        raise ValueError("Invalid classification threshold in model metadata")
     if hashlib.sha256(binary.read_bytes()).hexdigest() != info.get("pipeline_sha256"):
         raise ValueError("Pipeline checksum mismatch")
     pipeline = joblib.load(binary)
@@ -123,4 +126,14 @@ def test_curves() -> dict:
         length = len(next(iter(curve.values())))
         indices = np.linspace(0, length - 1, min(length, 400), dtype=int)
         display[name] = {axis: [values[i] for i in indices] for axis, values in curve.items()}
+    optimization = info.get("threshold_optimization")
+    if optimization is not None:
+        curve_file = Path(optimization["curve_file"])
+        if curve_file.name != str(curve_file):
+            raise ValueError("Training curve file must be inside the model version")
+        sweep = json.loads((directory / curve_file).read_text(encoding="utf-8"))
+        display["thresholds"] = [
+            {name: row[name] for name in ("threshold", "precision", "recall", "f1", "f2")}
+            for row in sweep
+        ]
     return {"version": info["version"], **display}

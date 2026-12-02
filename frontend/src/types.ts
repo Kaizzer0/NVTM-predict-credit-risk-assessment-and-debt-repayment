@@ -126,12 +126,28 @@ export interface ModelInfo {
   credit_score_formula?: string;
 }
 
+export interface ThresholdMetrics {
+  threshold: number;
+  accuracy: number;
+  precision: number;
+  recall: number;
+  f1: number;
+  f2: number;
+  specificity: number;
+  false_positive_rate: number;
+  alert_rate: number;
+  false_discovery_rate: number | null;
+  confusion_matrix: [number, number][];
+}
+
 export interface ServingModel {
   version: string;
   algorithm: string;
   training_dataset: string;
   selection_policy: string;
   classification_threshold: number;
+  threshold_optimization?: { criterion: string };
+  test_evaluation_scope?: "reused_internal_test_split";
   credit_score_formula: string;
   probability_calibrated: boolean;
   cv_results: { models: Record<string, {
@@ -141,7 +157,8 @@ export interface ServingModel {
   }> };
   test_metrics: {
     rows: number; ap: number; roc_auc: number; accuracy: number; precision: number; recall: number;
-    f1: number; confusion_matrix: number[][];
+    f1: number; f2?: number; specificity?: number; confusion_matrix: number[][];
+    threshold_comparison?: Record<"baseline" | "optimal_f1" | "optimal_f2", ThresholdMetrics>;
   };
   risk_bands: { status: string };
 }

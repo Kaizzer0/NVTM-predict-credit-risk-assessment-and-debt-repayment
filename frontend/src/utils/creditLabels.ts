@@ -78,3 +78,7 @@ export const creditHints: Record<string, string> = {
   DAYS_BIRTH: "Nhập số ngày trước khi nộp hồ sơ dưới dạng số âm. Ví dụ: -9461.",
   DAYS_EMPLOYED: "Nhập số ngày trước khi nộp hồ sơ dưới dạng số âm. Nhập 0 nếu bắt đầu làm việc vào ngày nộp hồ sơ.",
 };
+
+export function paymentDifficultyLabel(predicted: boolean) {
+  return predicted ? "Lớp 1 · Gặp khó khăn thanh toán" : "Lớp 0 · Thuộc nhóm còn lại";
+}

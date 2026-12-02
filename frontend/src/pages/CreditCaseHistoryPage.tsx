@@ -12,8 +12,8 @@ import {
   SearchInput,
 } from "../components/UI";
 import { useReadRequest } from "../hooks/useReadRequest";
-import { pct } from "../utils/format";
-import { modelLabels } from "../utils/creditLabels";
+import { formatNumber, pct } from "../utils/format";
+import { modelLabels, paymentDifficultyLabel } from "../utils/creditLabels";
 import type { CasePrediction } from "../creditTypes";
 import type { Paginated } from "../types";
 export function CreditCaseHistoryPage() {
@@ -102,7 +102,8 @@ export function CreditCaseHistoryPage() {
                       <tr>
                         <th scope="col">Khách hàng / hồ sơ</th>
                         <th scope="col">Thời gian</th>
-                        <th scope="col">Khó khăn thanh toán</th>
+                        <th scope="col">Xác suất gặp khó khăn thanh toán</th>
+                        <th scope="col">Ngưỡng và nhãn đã lưu</th>
                         <th scope="col">Mô hình</th>
                         <th scope="col">Thao tác</th>
                       </tr>
@@ -128,6 +129,10 @@ export function CreditCaseHistoryPage() {
                           </td>
                           <td className="font-semibold tabular-nums">
                             {pct(item.payment_difficulty_probability)}
+                          </td>
+                          <td className="min-w-44">
+                            <span>{paymentDifficultyLabel(item.predicted_payment_difficulty)}</span>
+                            <p className="mt-1 text-xs text-muted">Ngưỡng {formatNumber(Number(item.classification_threshold), 3)}</p>
                           </td>
                           <td>
                             {modelLabels[item.algorithm] ?? item.algorithm}

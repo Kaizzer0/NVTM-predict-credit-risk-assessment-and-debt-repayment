@@ -41,8 +41,8 @@ Tất cả API trừ `/api/auth/register`, `/api/auth/login`, `/health` yêu c�
 ## Dashboard & models
 
 - `GET /api/dashboard/summary`
-- `GET /api/models/current` — metadata phiên bản thực sự được ML Service phục vụ (manifest), gồm CV và Test độc lập.
-- `GET /api/models/current/curves` — tọa độ PR và ROC trên Test, cùng phiên bản mô hình.
+- `GET /api/models/current` — metadata phiên bản thực sự được ML Service phục vụ (manifest), gồm CV, ngưỡng đã chọn, phương pháp tối ưu trên Training và bảng đối chiếu trên Test cũ.
+- `GET /api/models/current/curves` — tọa độ PR/ROC trên Test cũ và các điểm Precision, Recall, F1, F2 theo ngưỡng trên Training ngoài fold, kèm phiên bản mô hình.
 - `GET /api/models/training` — trạng thái, phiên bản và số fold đã đánh giá trong phiên dịch vụ.
 - `POST /api/models/training` — ADMIN, trả 202 khi nhận tác vụ và 409 nếu đang huấn luyện.
   Cần cấu hình `ML_TRAINING_TOKEN` giống nhau ở backend và ML Service.
@@ -66,7 +66,7 @@ Tất cả API trừ `/api/auth/register`, `/api/auth/login`, `/health` yêu c�
 - `GET /model/info`
 - `GET /model/input-schema` — định nghĩa kiểu/đơn vị/nullability dùng chung cho giao diện.
 - `GET /model/sample` — một dòng Training chỉ có đặc trưng và xác nhận đơn vị, không có TARGET/ID.
-- `GET /model/curves` — đường PR/ROC của phiên bản đang phục vụ.
+- `GET /model/curves` — đường PR/ROC và chuỗi `thresholds` của phiên bản đang phục vụ. Phiên bản cũ có thể chỉ cung cấp PR/ROC.
 
 ## Home Credit (luồng mới)
 
@@ -93,8 +93,11 @@ các trường còn lại không được null. Mã 365243 được Pipeline x�
 Home Credit, không mặc định VND, không suy kỳ thu nhập. Cột thừa, nhãn, ID, sai kiểu,
 số tiền không dương và ngày dương không hợp lệ đều bị từ chối.
 
-Phản hồi: `payment_difficulty_probability`, `other_outcome_probability`, lớp tại
-`classification_threshold=0.5`, `probability_calibrated`, `data_source`, `model_version`, `imputed_features` và
-điểm hồ sơ minh họa. Không gọi `1-p` là khả năng trả nợ đầy đủ. `risk_level=NOT_VALIDATED`
+Phản hồi chứa `payment_difficulty_probability`, `other_outcome_probability`,
+`predicted_payment_difficulty`, `classification_threshold` đọc từ metadata, `probability_calibrated`,
+`data_source`, `model_version`, `imputed_features` và điểm hồ sơ minh họa.
+`predicted_payment_difficulty=true` tương ứng lớp 1 khi xác suất đạt hoặc vượt ngưỡng.
+`POST /api/credit-cases/{id}/score` lưu xác suất, nhãn, ngưỡng và phiên bản của lần dự đoán.
+Luồng lịch sử trả các giá trị của bản ghi đã lưu. Không gọi `1-p` là khả năng trả nợ đầy đủ. `risk_level=NOT_VALIDATED`
 và `risk_bands_validated=false`; không dùng ngưỡng synthetic 0,20/0,45. SHAP chưa triển
 khai cho hợp đồng mới nên trả danh sách rỗng kèm giải thích, không dùng heuristic giả.

@@ -15,11 +15,11 @@ sequenceDiagram
   API->>API: Kiểm tra vai trò
   API->>ML: POST /predict, nguyên hợp đồng, không TARGET/ID
   ML->>ML: Validate, transform Pipeline đã fit, predict
-  ML-->>API: Ước lượng TARGET=1, lớp ở 0.5, phiên bản/nguồn
-  API-->>UI: Kết quả hoặc lỗi 422 từng trường
+  ML-->>API: Xác suất TARGET=1, lớp theo ngưỡng metadata, phiên bản/nguồn
+  API-->>UI: Xác suất, lớp, ngưỡng, phiên bản hoặc lỗi 422 từng trường
   UI-->>Officer: Khó khăn thanh toán, điểm minh họa, nhóm chưa xác nhận
 ```
 
-Luồng mới không ghi vào lịch sử kết quả mô phỏng có nghĩa default/repayment khác.
+Khi dự đoán từ hồ sơ đã lưu bằng `POST /api/credit-cases/{id}/score`, Backend ghi snapshot, xác suất, lớp, ngưỡng và phiên bản vào lịch sử Home Credit.
 Hồ sơ cũ thiếu đầu vào tương đương nhận 422 khi gọi chấm điểm; lịch sử vẫn đọc được.
 Không gọi fit, CV, chọn mô hình hay đánh giá Test trong quá trình dự đoán.

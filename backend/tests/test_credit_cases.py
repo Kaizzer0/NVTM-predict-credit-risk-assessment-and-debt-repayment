@@ -163,6 +163,33 @@ def test_saved_customer_prediction_with_real_ml_api(client, monkeypatch):
     assert response.status_code == 201, response.text
     assert response.json()["model_version"] == active.json()["version"]
     assert response.json()["algorithm"] == active.json()["algorithm"]
+    direct = client.post("/api/home-credit/predict", headers=auth, json=inputs).json()
+    saved = response.json()
+    assert float(saved["classification_threshold"]) == direct["classification_threshold"] == active.json()["classification_threshold"]
+    assert float(saved["payment_difficulty_probability"]) == pytest.approx(direct["payment_difficulty_probability"], abs=1e-10)
+    assert saved["predicted_payment_difficulty"] is direct["predicted_payment_difficulty"]
+    assert saved["response_json"]["payment_difficulty_probability"] == direct["payment_difficulty_probability"]
     history = client.get(f"/api/credit-cases/{case_id}/predictions", headers=auth).json()
     assert len(history) == 1 and history[0]["id"] == response.json()["id"]
     assert history[0]["inputs_snapshot"] == inputs
+
+
+def test_prediction_history_preserves_threshold_version_and_label(client, ml_stub, monkeypatch):
+    auth = headers(client)
+    case = client.post("/api/credit-cases", headers=auth, json={"display_name": "Version history", "inputs": INPUTS}).json()
+    url = f"/api/credit-cases/{case['id']}"
+    old = client.post(url + "/score", headers=auth, json={"expected_revision": 1}).json()
+    result = {**old["response_json"], "model_version": "new-fixture", "classification_threshold": 0.3}
+
+    monkeypatch.setattr(credit_cases, "request_home_credit", lambda *args: result)
+    rejected = client.post(url + "/score", headers=auth, json={"expected_revision": 1})
+    assert rejected.status_code == 503  # A probability equal to the threshold must have label 1.
+    result["predicted_payment_difficulty"] = True
+    scored = client.post(url + "/score", headers=auth, json={"expected_revision": 1})
+    assert scored.status_code == 201
+    history = client.get(url + "/predictions", headers=auth).json()
+    assert history == [scored.json(), old]
+    assert float(history[0]["classification_threshold"]) == 0.3
+    assert history[0]["predicted_payment_difficulty"] is True
+    assert float(history[1]["classification_threshold"]) == 0.5
+    assert history[1]["predicted_payment_difficulty"] is False
