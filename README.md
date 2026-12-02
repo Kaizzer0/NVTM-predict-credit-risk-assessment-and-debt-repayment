@@ -194,7 +194,7 @@ xác nhận riêng. Xem [báo cáo huấn luyện lại](docs/ml_retraining_repo
 
 ---
 
-## 8. Kịch bản Demo Niên luận (5 phút)
+## 8. Demo 
 
 1. **Đăng nhập:** Mở `http://localhost:3000`, đăng nhập bằng `officer@credit-risk.com` / `Officer@123456`.
 2. **Dashboard:** Xem số hồ sơ và số kết quả đã lưu.
