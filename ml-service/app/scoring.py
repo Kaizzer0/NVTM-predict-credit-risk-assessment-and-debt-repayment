@@ -3,12 +3,14 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+import sqlite3
 from threading import Lock
 
 import joblib
 import numpy as np
 
 from app.config import get_settings
+from app.deployments import deployment_state, read_manifest
 from app.home_credit_features import (
     CONTRACT_VERSION, DATASET, FEATURES, FEATURE_SPEC, TARGET_MEANING, frame_from_values,
 )
@@ -54,10 +56,9 @@ def _active_bundle():
     root = Path(get_settings().artifact_dir).resolve()
     try:
         with _LOCK:
-            raw = (root / "active_model.json").read_bytes()
-            key = (root, raw)
+            active = read_manifest(root)
+            key = (root, active.get("version"), active.get("relative_dir"), active.get("activation_id"))
             if _CACHE is None or _CACHE[0] != key:
-                active = json.loads(raw)
                 directory = (root / active["relative_dir"]).resolve()
                 if not directory.is_relative_to(root / "versions"):
                     raise ValueError("Active model must be inside artifacts/versions")
@@ -66,8 +67,8 @@ def _active_bundle():
                     raise ValueError("Active model version mismatch")
                 _CACHE = (key, (pipeline, info, directory))
             return _CACHE[1]
-    except (OSError, ValueError, KeyError, ImportError) as exc:
-        raise ModelUnavailable("No usable trained Home Credit model. Train and activate a new version.") from exc
+    except (OSError, ValueError, KeyError, ImportError, sqlite3.Error) as exc:
+        raise ModelUnavailable("Chưa có mô hình Home Credit sẵn sàng. Quản trị viên có thể huấn luyện để kích hoạt một phiên bản.") from exc
 
 
 def request_to_frame(payload: PredictRequest):
@@ -97,7 +98,10 @@ def predict(payload: PredictRequest) -> PredictResponse:
 
 
 def metadata() -> dict:
-    return _active_bundle()[1]
+    info = _active_bundle()[1]
+    releases = deployment_state(Path(get_settings().artifact_dir).resolve())["deployments"]
+    release = next((row for row in releases if row["version"] == info["version"]), None)
+    return {**info, "deployment_number": release["deployment_number"] if release else None}
 
 
 def input_contract() -> dict:

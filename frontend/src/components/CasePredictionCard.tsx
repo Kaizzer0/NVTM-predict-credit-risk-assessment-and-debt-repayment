@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { CasePrediction } from "../creditTypes";
 import { formatNumber, pct } from "../utils/format";
-import { creditLabel, creditValueLabel, homeCreditAmountNote, modelLabels, paymentDifficultyLabel } from "../utils/creditLabels";
+import { creditLabel, creditValueLabel, homeCreditAmountNote, modelVersionLabel, paymentDifficultyLabel } from "../utils/creditLabels";
 export function CasePredictionCard({
   prediction,
   revision,
@@ -28,7 +28,7 @@ export function CasePredictionCard({
           Kết quả đã lưu #{prediction.id}
         </h2>
         <span className="badge">
-          Phiên bản đầu vào {prediction.input_revision}
+          Phiên bản dữ liệu đầu vào {prediction.input_revision}
         </span>
       </div>
       {stale && (
@@ -65,10 +65,10 @@ export function CasePredictionCard({
           <dd>{formatNumber(Number(prediction.credit_score), 2)} / 850</dd>
         </div>
         <div>
-          <dt>Mô hình</dt>
+          <dt>Phiên bản mô hình</dt>
           <dd>
-            {modelLabels[prediction.algorithm] ?? prediction.algorithm}
-            <p className="mt-1 text-xs text-muted">{prediction.model_version}</p>
+            <strong className="font-medium">{modelVersionLabel(prediction.deployment_number, prediction.algorithm)}</strong>
+            <p className="mt-1 text-xs text-muted">Mã mô hình {prediction.model_version}</p>
             <p className="mt-1 text-xs text-muted">{prediction.data_source}</p>
           </dd>
         </div>

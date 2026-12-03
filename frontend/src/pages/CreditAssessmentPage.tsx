@@ -102,7 +102,7 @@ export function CreditAssessmentPage() {
                     <div className="min-w-0">
                       <p className="font-medium">{item.display_name}</p>
                       <p className="mt-1 text-sm text-muted">
-                        Mã hồ sơ: {item.source_application_id ?? item.id}
+                        Mã hồ sơ: {item.external_code ?? item.source_application_id ?? item.id}
                       </p>
                     </div>
                     <Link

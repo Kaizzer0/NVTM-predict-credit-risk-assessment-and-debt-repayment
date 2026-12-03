@@ -54,9 +54,13 @@ def test_create_save_predict_reload_and_history_are_linked(client, ml_stub):
     assert created.status_code == 201, created.text
     case = created.json()
     assert case["reference_target"] is None
+    unchanged = client.put(f"/api/credit-cases/{case['id']}/inputs", headers=auth,
+                           json={"expected_revision": 1, "inputs": INPUTS})
+    assert unchanged.status_code == 200 and unchanged.json()["input_revision"] == 1
     first = client.post(f"/api/credit-cases/{case['id']}/score", headers=auth, json={"expected_revision": 1})
     assert first.status_code == 201, first.text
     assert first.json()["case_id"] == case["id"]
+    assert first.json()["created_at"].endswith("Z")
     changed = {**INPUTS, "AMT_CREDIT": 300000.0}
     saved = client.put(f"/api/credit-cases/{case['id']}/inputs", headers=auth, json={"expected_revision": 1, "inputs": changed})
     assert saved.status_code == 200 and saved.json()["input_revision"] == 2

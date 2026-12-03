@@ -2,7 +2,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -14,6 +14,12 @@ class CreditCase(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     source_application_id: Mapped[int | None] = mapped_column(Integer, unique=True, nullable=True)
+    external_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    import_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    __table_args__ = (
+        Index("uq_credit_cases_external_code", func.lower(external_code), unique=True),
+        Index("uq_credit_cases_import_fingerprint", import_fingerprint, unique=True),
+    )
     display_name: Mapped[str] = mapped_column(String(255), index=True)
     source: Mapped[str] = mapped_column(String(128))
     inputs_json: Mapped[dict] = mapped_column(JSONType)

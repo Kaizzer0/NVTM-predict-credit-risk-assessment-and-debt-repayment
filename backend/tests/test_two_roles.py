@@ -64,7 +64,7 @@ def test_migration_preserves_accounts_passwords_and_audit_history(client):
         assert db.get(User, viewer_id).is_active is False
         log = db.query(AuditLog).filter_by(action="HISTORICAL_VIEW").one()
         assert log.user_id == viewer_id and log.details_json == {"role": "RISK_VIEWER"}
-        assert db.execute(text("SELECT count(*) FROM schema_migrations")).scalar() == 1
+        assert db.execute(text("SELECT count(*) FROM schema_migrations WHERE version = '20261108_two_active_roles'")).scalar() == 1
 
 
 def test_officer_allowed_admin_only_stays_protected_and_anonymous_blocked(client):

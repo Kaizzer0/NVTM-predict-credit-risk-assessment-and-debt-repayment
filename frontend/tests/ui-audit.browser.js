@@ -38,7 +38,7 @@ async (page) => {
     else if (path === "/api/users") body = req.method()==="POST"?user:{items:state.empty?[]:[user,{...user,id:2,full_name:"Trần Quốc Bảo",email:"officer@credit-risk.com",role:"OFFICER"}],total:state.empty?0:12,page:1,page_size:8};
     else if (/^\/api\/users\/\d+$/.test(path)) body = user;
     else if(path === "/api/models/current") return route.fulfill({status:503,json:{detail:"Chưa có mô hình"},headers:{"access-control-allow-origin":"*"}});
-    else if(path === "/api/models/training") body = {status:"idle",enabled:false,message:null,version:null,completed_folds:0};
+    else if(path === "/api/models/training") body = {status:"idle",enabled:false,job:null,history:[],history_total:0,dataset:{source:"Home Credit",ready:false,labeled_rows:null,message:"Cần cấu hình dữ liệu huấn luyện."}};
     else if(path === "/api/models") body = state.empty?[]:[{id:1,model_name:"Home Credit",version:"v1",algorithm:"Logistic Regression",training_dataset:"Home Credit",status:"ACTIVE",created_at:prediction.created_at}];
     else body = {};
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body), headers:{"access-control-allow-origin":"*"} });

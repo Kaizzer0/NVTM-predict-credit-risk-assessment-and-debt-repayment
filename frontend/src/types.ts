@@ -118,6 +118,9 @@ export interface ModelInfo {
   id: number;
   model_name: string;
   version: string;
+  deployment_number: number | null;
+  classification_threshold: number | null;
+  artifact_available: boolean;
   algorithm: string;
   training_dataset: string;
   metrics_json?: Record<string, unknown> | null;
@@ -142,6 +145,7 @@ export interface ThresholdMetrics {
 
 export interface ServingModel {
   version: string;
+  deployment_number: number | null;
   algorithm: string;
   training_dataset: string;
   selection_policy: string;

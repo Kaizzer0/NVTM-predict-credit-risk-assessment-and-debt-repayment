@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class CreditPredictionPublic(BaseModel):
@@ -11,6 +11,7 @@ class CreditPredictionPublic(BaseModel):
     input_revision: int
     inputs_snapshot: dict
     model_version: str
+    deployment_number: int | None = None
     algorithm: str
     data_source: str
     payment_difficulty_probability: Decimal
@@ -21,11 +22,18 @@ class CreditPredictionPublic(BaseModel):
     response_json: dict
     created_at: datetime
 
+    @field_validator("created_at")
+    @classmethod
+    def prediction_time(cls, value: datetime) -> datetime:
+        # SQLite stores timestamps from CURRENT_TIMESTAMP as naive UTC.
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
 
 class CreditCasePublic(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     source_application_id: int | None
+    external_code: str | None
     display_name: str
     source: str
     inputs_json: dict

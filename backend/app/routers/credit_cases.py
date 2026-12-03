@@ -13,6 +13,7 @@ from app.schemas.common import Paginated
 from app.schemas.credit_case import CreditCaseCreate, CreditCasePublic, CreditCaseUpdate, CreditCaseScore, CreditPredictionPublic
 from app.services.audit import write_audit
 from app.services.ml_client import request_home_credit
+from app.services.model_registry import deployment_numbers
 
 router = APIRouter(prefix="/api/credit-cases", tags=["customer-credit-assessments"])
 read = require_roles(ADMIN, OFFICER)
@@ -26,32 +27,41 @@ def get_case(db, case_id):
     return case
 
 
+def public_predictions(db, rows):
+    numbers = deployment_numbers(db, {row.model_version for row in rows})
+    return [CreditPredictionPublic.model_validate(row).model_copy(
+        update={"deployment_number": numbers.get(row.model_version)}
+    ) for row in rows]
+
+
 def public_case(db, case):
     result = CreditCasePublic.model_validate(case)
     latest = db.query(CreditPrediction).filter_by(case_id=case.id).order_by(CreditPrediction.id.desc()).first()
-    result.latest_prediction = CreditPredictionPublic.model_validate(latest) if latest else None
+    result.latest_prediction = public_predictions(db, [latest])[0] if latest else None
     return result
 
 
 @router.get("", response_model=Paginated[CreditCasePublic])
-def list_cases(q: str | None = None, predicted: bool | None = None,
+def list_cases(q: str | None = None, predicted: bool | None = None, newest: bool = False,
                page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=100),
                db: Session = Depends(get_db), _=Depends(read)):
     query = db.query(CreditCase)
     if q:
-        query = query.filter(or_(CreditCase.display_name.ilike(f"%{q}%"), cast(CreditCase.source_application_id, String).ilike(f"%{q}%")))
+        query = query.filter(or_(CreditCase.display_name.ilike(f"%{q}%"), CreditCase.external_code.ilike(f"%{q}%"),
+                                 cast(CreditCase.source_application_id, String).ilike(f"%{q}%"), cast(CreditCase.id, String) == q))
     if predicted is not None:
         query = query.filter(CreditCase.predictions.any() if predicted else ~CreditCase.predictions.any())
     total = query.count()
-    cases = query.order_by(CreditCase.id).offset((page - 1) * page_size).limit(page_size).all()
+    cases = query.order_by(CreditCase.id.desc() if newest else CreditCase.id).offset((page - 1) * page_size).limit(page_size).all()
     ids = [case.id for case in cases]
     latest = {}
     for prediction in db.query(CreditPrediction).filter(CreditPrediction.case_id.in_(ids)).order_by(CreditPrediction.id.desc()).all():
         latest.setdefault(prediction.case_id, prediction)
+    predictions = {row.case_id: row for row in public_predictions(db, list(latest.values()))}
     results = []
     for case in cases:
         item = CreditCasePublic.model_validate(case)
-        item.latest_prediction = CreditPredictionPublic.model_validate(latest[case.id]) if case.id in latest else None
+        item.latest_prediction = predictions.get(case.id)
         results.append(item)
     return Paginated(items=results, total=total, page=page, page_size=page_size)
 
@@ -61,11 +71,13 @@ def list_predictions(q: str | None = None, page: int = Query(1, ge=1), page_size
                      db: Session = Depends(get_db), _=Depends(read)):
     query = db.query(CreditPrediction).join(CreditCase)
     if q:
-        query = query.filter(CreditCase.display_name.ilike(f"%{q}%"))
+        query = query.filter(or_(CreditCase.display_name.ilike(f"%{q}%"), CreditCase.external_code.ilike(f"%{q}%"),
+                                 cast(CreditCase.source_application_id, String).ilike(f"%{q}%"), cast(CreditCase.id, String) == q))
     total = query.count()
     rows = query.options(joinedload(CreditPrediction.case)).order_by(CreditPrediction.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
-    return {"items": [{**CreditPredictionPublic.model_validate(row).model_dump(), "display_name": row.case.display_name,
-                       "source_application_id": row.case.source_application_id} for row in rows],
+    return {"items": [{**prediction.model_dump(), "display_name": row.case.display_name,
+                       "external_code": row.case.external_code, "source_application_id": row.case.source_application_id}
+                      for row, prediction in zip(rows, public_predictions(db, rows))],
             "total": total, "page": page, "page_size": page_size}
 
 
@@ -75,6 +87,7 @@ def summary(db: Session = Depends(get_db), _=Depends(read)):
             "total_predictions": db.query(CreditPrediction).count(),
             "assessed_cases": db.query(func.count(func.distinct(CreditPrediction.case_id))).scalar(),
             "source": "Home Credit Default Risk / application_train.csv",
+            "source_counts": dict(db.query(CreditCase.source, func.count(CreditCase.id)).group_by(CreditCase.source).all()),
             "reference_target_counts": {str(label): count for label, count in db.query(CreditCase.reference_target, func.count(CreditCase.id)).group_by(CreditCase.reference_target).all()},
             "identity_note": "Home Credit không công bố họ tên; mỗi bản ghi là một hồ sơ SK_ID_CURR, không khẳng định danh tính khách hàng."}
 
@@ -99,8 +112,13 @@ def read_case(case_id: int, db: Session = Depends(get_db), _=Depends(read)):
 
 @router.put("/{case_id}/inputs", response_model=CreditCasePublic)
 def save_inputs(case_id: int, payload: CreditCaseUpdate, db: Session = Depends(get_db), current=Depends(write)):
-    get_case(db, case_id)
+    case = get_case(db, case_id)
     validated = request_home_credit("POST", "/validate", payload.inputs)["inputs"]
+    db.refresh(case)
+    if case.input_revision != payload.expected_revision:
+        raise AppError("Hồ sơ đã thay đổi. Tải lại trước khi lưu hoặc dự đoán.", 409, "STALE_CREDIT_INPUT")
+    if case.inputs_json == validated:
+        return public_case(db, case)
     changed = db.execute(update(CreditCase).where(CreditCase.id == case_id, CreditCase.input_revision == payload.expected_revision)
                          .values(inputs_json=validated, input_revision=CreditCase.input_revision + 1))
     if changed.rowcount != 1:
@@ -147,10 +165,11 @@ def score_case(case_id: int, payload: CreditCaseScore, db: Session = Depends(get
     db.refresh(prediction)
     write_audit(db, user=current, action="SCORE_CREDIT_CASE", entity_type="credit_case", entity_id=case.id,
                 details={"prediction_id": prediction.id, "model_version": prediction.model_version, "input_revision": prediction.input_revision})
-    return prediction
+    return public_predictions(db, [prediction])[0]
 
 
 @router.get("/{case_id}/predictions", response_model=list[CreditPredictionPublic])
 def case_history(case_id: int, db: Session = Depends(get_db), _=Depends(read)):
     get_case(db, case_id)
-    return db.query(CreditPrediction).filter_by(case_id=case_id).order_by(CreditPrediction.id.desc()).all()
+    rows = db.query(CreditPrediction).filter_by(case_id=case_id).order_by(CreditPrediction.id.desc()).all()
+    return public_predictions(db, rows)

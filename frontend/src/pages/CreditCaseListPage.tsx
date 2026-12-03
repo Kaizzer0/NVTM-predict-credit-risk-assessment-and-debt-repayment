@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Pager } from "../components/Pager";
 import { Loading } from "../components/Loading";
+import { CreditCaseImportDialog } from "../components/CreditCaseImportDialog";
 import {
   DataTable,
   EmptyState,
@@ -13,7 +14,7 @@ import {
 } from "../components/UI";
 import { useReadRequest } from "../hooks/useReadRequest";
 import { pct } from "../utils/format";
-import { creditValueLabel } from "../utils/creditLabels";
+import { creditValueLabel, modelVersionLabel } from "../utils/creditLabels";
 import type { Paginated } from "../types";
 import type { CreditCase } from "../creditTypes";
 export function CreditCaseListPage({
@@ -25,12 +26,13 @@ export function CreditCaseListPage({
   const { user } = useAuth();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
-  const [applied, setApplied] = useState({ q: "", status: "", page: 1 });
+  const [applied, setApplied] = useState({ q: "", status: "", page: 1, newest: false });
+  const [importOpen, setImportOpen] = useState(false);
   const submitted = useRef("");
   const { data, loading, error, run } = useReadRequest<Paginated<CreditCase>>();
   const load = useCallback(
-    (next = 1, query = applied.q, predicted = applied.status) => {
-      setApplied({ q: query, status: predicted, page: next });
+    (next = 1, query = applied.q, predicted = applied.status, newest = applied.newest) => {
+      setApplied({ q: query, status: predicted, page: next, newest });
       return run(
         async (signal) =>
           (
@@ -41,12 +43,13 @@ export function CreditCaseListPage({
                 page_size: 10,
                 q: query || undefined,
                 predicted: predicted || undefined,
+                newest: newest || undefined,
               },
             })
           ).data,
       );
     },
-    [applied.q, applied.status, run],
+    [applied.q, applied.status, applied.newest, run],
   );
   useEffect(() => {
     void run(
@@ -71,19 +74,22 @@ export function CreditCaseListPage({
         title={customers ? "Khách hàng" : "Hồ sơ và dự đoán"}
         description={
           customers
-            ? "Tra cứu thông tin khách hàng Home Credit đã ẩn danh. Dữ liệu nguồn không công bố họ tên thật."
+            ? "Tra cứu hồ sơ Home Credit đã ẩn danh và hồ sơ khách hàng do người dùng bổ sung."
             : "Theo dõi kết quả mới nhất và lọc hồ sơ theo trạng thái dự đoán."
         }
       >
-        {canWrite && (
-          <Link
-            className="btn-primary"
-            to={customers ? "/customers/new" : "/risk-assessment"}
-          >
+        {canWrite && <>
+          <Link className="btn-primary" to={customers ? "/customers/new" : "/risk-assessment"}>
             {customers ? "+ Thêm hồ sơ khách hàng" : "Đánh giá rủi ro"}
           </Link>
-        )}
+          {customers && <button type="button" className="btn-secondary" onClick={() => setImportOpen(true)}>Nhập hồ sơ từ Excel</button>}
+        </>}
       </PageHeader>
+      {importOpen && <CreditCaseImportDialog onClose={() => setImportOpen(false)} onImported={() => {
+        setQ("");
+        setStatus("");
+        void load(1, "", "", true);
+      }} />}
       <section className="card space-y-5" aria-label="Tra cứu hồ sơ">
         <form
           className="toolbar"
@@ -207,7 +213,7 @@ function CreditCaseTable({
                   {item.display_name}
                 </Link>
                 <p className="mt-1 text-xs text-muted">
-                  Mã hồ sơ: {item.source_application_id ?? item.id}
+                  Mã hồ sơ: {item.external_code ?? item.source_application_id ?? item.id}
                 </p>
               </td>
               <td className="tabular-nums">
@@ -225,6 +231,7 @@ function CreditCaseTable({
                       )}
                     </strong>{" "}
                     khó khăn thanh toán
+                    <p className="text-xs text-muted">{modelVersionLabel(item.latest_prediction.deployment_number, item.latest_prediction.algorithm)}</p>
                     {item.latest_prediction.input_revision !==
                       item.input_revision && (
                       <p className="mt-2 text-amber-800">

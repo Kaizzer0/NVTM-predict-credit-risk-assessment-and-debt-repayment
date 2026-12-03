@@ -13,7 +13,7 @@ import {
 } from "../components/UI";
 import { useReadRequest } from "../hooks/useReadRequest";
 import { formatNumber, pct } from "../utils/format";
-import { modelLabels, paymentDifficultyLabel } from "../utils/creditLabels";
+import { modelVersionLabel, paymentDifficultyLabel } from "../utils/creditLabels";
 import type { CasePrediction } from "../creditTypes";
 import type { Paginated } from "../types";
 export function CreditCaseHistoryPage() {
@@ -101,10 +101,11 @@ export function CreditCaseHistoryPage() {
                     <thead>
                       <tr>
                         <th scope="col">Khách hàng / hồ sơ</th>
-                        <th scope="col">Thời gian</th>
+                        <th scope="col">Thời gian dự đoán</th>
+                        <th scope="col">Phiên bản dữ liệu đầu vào</th>
                         <th scope="col">Xác suất gặp khó khăn thanh toán</th>
                         <th scope="col">Ngưỡng và nhãn đã lưu</th>
-                        <th scope="col">Mô hình</th>
+                        <th scope="col">Phiên bản mô hình</th>
                         <th scope="col">Thao tác</th>
                       </tr>
                     </thead>
@@ -127,6 +128,7 @@ export function CreditCaseHistoryPage() {
                           <td className="whitespace-nowrap">
                             {new Date(item.created_at).toLocaleString("vi-VN")}
                           </td>
+                          <td>Lần {item.input_revision}</td>
                           <td className="font-semibold tabular-nums">
                             {pct(item.payment_difficulty_probability)}
                           </td>
@@ -135,8 +137,8 @@ export function CreditCaseHistoryPage() {
                             <p className="mt-1 text-xs text-muted">Ngưỡng {formatNumber(Number(item.classification_threshold), 3)}</p>
                           </td>
                           <td>
-                            {modelLabels[item.algorithm] ?? item.algorithm}
-                            <p className="mt-1 text-xs text-muted">{item.model_version}</p>
+                            <strong className="font-medium">{modelVersionLabel(item.deployment_number, item.algorithm)}</strong>
+                            <p className="mt-1 text-xs text-muted">Mã mô hình {item.model_version}</p>
                           </td>
                           <td>
                             <button
@@ -145,7 +147,7 @@ export function CreditCaseHistoryPage() {
                               aria-label={`Xem kết quả số ${item.id} của ${item.display_name || item.case_id}`}
                               onClick={() => setSelected(item)}
                             >
-                              Xem kết quả
+                              Xem kết quả #{item.id}
                             </button>
                           </td>
                         </tr>

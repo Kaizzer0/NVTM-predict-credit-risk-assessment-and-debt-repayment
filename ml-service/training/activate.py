@@ -1,19 +1,22 @@
 """Reload/version-contract/API checks first; atomically activate only on success."""
 import argparse
 import json
-import os
 from pathlib import Path
-from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
 from app import scoring
 from app.config import get_settings
+from app.deployments import publish
 from app.main import app
+from app.training_jobs import OperationInProgress, operation_lock
 
 
-def verify_and_activate(version: str, artifact_root=None):
+def verify_and_activate(version: str, artifact_root=None, *, lock_held=False):
     root = Path(artifact_root or get_settings().artifact_dir).resolve()
+    if not lock_held:
+        with operation_lock(root):
+            return verify_and_activate(version, root, lock_held=True)
     directory = (root / "versions" / version).resolve()
     if not directory.is_relative_to(root / "versions"):
         raise ValueError("Version path must stay inside artifacts/versions")
@@ -93,9 +96,7 @@ def verify_and_activate(version: str, artifact_root=None):
     finally:
         scoring._VERIFICATION_BUNDLE = original
     (directory / "activation_checks.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    pending = root / f"active_model.{uuid4().hex}.pending.json"
-    pending.write_text(json.dumps({"version": version, "relative_dir": f"versions/{version}"}), encoding="utf-8")
-    os.replace(pending, root / "active_model.json")
+    report["deployment_number"] = publish(root, info)
     return report
 
 
@@ -104,4 +105,8 @@ if __name__ == "__main__":
     parser.add_argument("--version", required=True)
     parser.add_argument("--artifact-root", type=Path)
     args = parser.parse_args()
-    print(json.dumps(verify_and_activate(args.version, args.artifact_root), indent=2, ensure_ascii=True))
+    try:
+        report = verify_and_activate(args.version, args.artifact_root)
+    except OperationInProgress:
+        parser.exit(3, "An existing training or activation operation holds the lock.\n")
+    print(json.dumps(report, indent=2, ensure_ascii=True))

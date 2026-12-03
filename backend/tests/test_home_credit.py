@@ -21,8 +21,9 @@ def test_legacy_loans_require_new_real_inputs():
 def test_admin_training_forwards_internal_token(client, monkeypatch):
     monkeypatch.setattr(models, "get_settings", lambda: SimpleNamespace(ml_training_token="test-token"))
 
-    def submit(method, path, *, headers):
+    def submit(method, path, payload, *, headers):
         assert (method, path, headers) == ("POST", "/training", {"X-ML-Training-Token": "test-token"})
+        assert payload["requested_by"] and payload["requester_name"] == "Admin Test"
         return {"status": "running"}
 
     monkeypatch.setattr(models, "request_home_credit", submit)
@@ -53,8 +54,9 @@ def test_live_backend_home_credit_bridge(client, monkeypatch):
     assert curves["version"] == result["model_version"]
     assert len(curves["pr"]["recall"]) == len(curves["pr"]["precision"]) > 1
     assert len(curves["roc"]["fpr"]) == len(curves["roc"]["tpr"]) > 1
-    assert client.get("/api/models/training", headers=headers).status_code == 200
+    assert client.get("/api/models/training", headers=headers).status_code == 403
     assert client.post("/api/models/training", headers=headers).status_code == 403
+    assert client.post("/api/models/example/activate", headers=headers).status_code == 403
     assert client.post("/api/home-credit/predict", headers=headers, json={"monthly_income": 10000000}).status_code == 422
     assert client.post("/api/home-credit/predict", headers=headers, json={**sample, "TARGET": 1}).status_code == 422
     assert client.post("/api/home-credit/predict", json=sample).status_code == 401

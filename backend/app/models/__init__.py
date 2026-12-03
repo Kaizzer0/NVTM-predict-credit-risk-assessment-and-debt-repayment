@@ -5,6 +5,7 @@ from app.models.model_prediction import ModelPrediction
 from app.models.model_registry import ModelRegistry
 from app.models.user import User
 from app.models.credit_case import CreditCase, CreditPrediction
+from app.models.credit_case_import import CreditCaseImport
 
 __all__ = [
     "AuditLog",
@@ -15,4 +16,5 @@ __all__ = [
     "User",
     "CreditCase",
     "CreditPrediction",
+    "CreditCaseImport",
 ]

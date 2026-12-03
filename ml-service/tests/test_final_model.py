@@ -23,12 +23,12 @@ def test_selection_ap_then_fixed_order():
 def active_client(monkeypatch):
     # Only reload/predict on the saved Training sample. Never load or evaluate the Test CSV.
     root = Path(scoring.get_settings().artifact_dir)
-    manifest = root / "active_model.json"
-    if not manifest.is_file() or not (root / json.loads(manifest.read_text())["relative_dir"] / "credit_pipeline.joblib").is_file():
+    manifest = scoring.read_manifest(root)
+    if not manifest or not (root / manifest["relative_dir"] / "credit_pipeline.joblib").is_file():
         pytest.skip("Train/activate a version to run saved-model API integration checks")
     monkeypatch.setattr(scoring, "_CACHE", None)
     with TestClient(app) as client:
-        yield client, json.loads((root / json.loads(manifest.read_text())["relative_dir"] / "sample_request.json").read_text())
+        yield client, json.loads((root / manifest["relative_dir"] / "sample_request.json").read_text())
 
 
 def test_active_model_api_valid_missing_extra_and_null(active_client):

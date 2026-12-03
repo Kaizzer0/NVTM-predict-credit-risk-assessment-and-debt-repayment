@@ -9,6 +9,9 @@ class ModelRegistryPublic(BaseModel):
     id: int
     model_name: str
     version: str
+    deployment_number: int | None = None
+    classification_threshold: float | None = None
+    artifact_available: bool = False
     algorithm: str
     training_dataset: str
     metrics_json: dict | None

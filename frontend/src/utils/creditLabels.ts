@@ -52,6 +52,11 @@ export const modelLabels: Record<string, string> = {
   ANN: "ANN",
 };
 
+export function modelVersionLabel(number: number | null | undefined, algorithm: string) {
+  const name = modelLabels[algorithm] ?? algorithm;
+  return number == null ? name : `Phiên bản ${number} – ${name}`;
+}
+
 export const roleLabels: Record<string, string> = {
   ADMIN: "Quản trị viên",
   OFFICER: "Cán bộ tín dụng",

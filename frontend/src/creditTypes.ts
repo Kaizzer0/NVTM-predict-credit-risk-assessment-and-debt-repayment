@@ -6,6 +6,7 @@ export interface CasePrediction {
   input_revision: number;
   inputs_snapshot: CreditInputs;
   model_version: string;
+  deployment_number?: number | null;
   algorithm: string;
   data_source: string;
   payment_difficulty_probability: number;
@@ -16,12 +17,14 @@ export interface CasePrediction {
   created_at: string;
   response_json: { imputed_features: string[]; disclaimer: string; explanation_note: string; probability_calibrated?: boolean };
   display_name?: string;
-  source_application_id?: number;
+  source_application_id?: number | null;
+  external_code?: string | null;
 }
 
 export interface CreditCase {
   id: number;
   source_application_id: number | null;
+  external_code: string | null;
   display_name: string;
   source: string;
   inputs_json: CreditInputs;

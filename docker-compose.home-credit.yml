@@ -1,8 +1,6 @@
-# Optional, one-shot preparation service. Does not mount serving artifacts.
+# Mount Home Credit read-only for UI training and optional dataset preparation.
 services:
   ml-service:
-    environment:
-      HOME_CREDIT_DATA_DIR: /datasets/home-credit-default-risk
     volumes:
       - type: bind
         source: ${HOME_CREDIT_DATA_DIR:-../home-credit-default-risk}

@@ -1,5 +1,5 @@
 import { isAxiosError } from "axios";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, Legend, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, errorMessage } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -7,7 +7,8 @@ import { Loading } from "../components/Loading";
 import { DataTable, EmptyState, ErrorState, PageHeader } from "../components/UI";
 import { useReadRequest } from "../hooks/useReadRequest";
 import type { ModelInfo, ServingModel, ThresholdMetrics } from "../types";
-import { modelLabels } from "../utils/creditLabels";
+import { TrainingPanel } from "../components/TrainingPanel";
+import { modelLabels, modelVersionLabel } from "../utils/creditLabels";
 import { formatNumber } from "../utils/format";
 
 const modelStatuses: Record<string, string> = {
@@ -25,21 +26,6 @@ const metrics = {
   f2: ["F2", "Điểm tổng hợp ưu tiên recall để giảm bỏ sót."],
   specificity: ["Specificity", "Tỷ lệ phân loại đúng trong số hồ sơ thực tế thuộc lớp 0."],
 } as const;
-
-const trainingStatusLabels = {
-  idle: "Chưa có lượt huấn luyện trong phiên này.",
-  running: "Đang huấn luyện mô hình.",
-  failed: "Huấn luyện không thành công.",
-  succeeded: "Đã đánh giá và kích hoạt phiên bản mô hình.",
-};
-
-interface TrainingStatus {
-  status: "idle" | "running" | "failed" | "succeeded";
-  enabled: boolean;
-  version: string | null;
-  message: string | null;
-  completed_folds: number;
-}
 
 const thresholdSeries = [
   { key: "precision", name: "Precision", color: "#2563eb" },
@@ -148,11 +134,10 @@ export function ModelsPage() {
   const { data, loading, error, run } = useReadRequest<{
     current: ServingModel | null; models: ModelInfo[]; curves: Curves | null;
   }>();
-  const [job, setJob] = useState<TrainingStatus | null>(null);
-  const [statusError, setStatusError] = useState("");
-  const [jobError, setJobError] = useState("");
-  const [starting, setStarting] = useState(false);
-  const lastActivated = useRef<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [activation, setActivation] = useState<ModelInfo | null>(null);
+  const [activating, setActivating] = useState(false);
+  const [activationError, setActivationError] = useState("");
   const load = useCallback(() => run(async (signal) => {
     const [current, models] = await Promise.all([
       api.get<ServingModel>("/api/models/current", { signal }).then((res) => res.data).catch((err) => {
@@ -167,38 +152,18 @@ export function ModelsPage() {
 
   useEffect(() => { void load(); }, [load]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: number;
-    async function poll() {
-      try {
-        const { data: status } = await api.get<TrainingStatus>("/api/models/training", { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        setJob(status);
-        setStatusError("");
-        if (status.status === "succeeded" && status.version !== lastActivated.current) {
-          lastActivated.current = status.version;
-          void load();
-        }
-      } catch (err) {
-        if (!controller.signal.aborted) setStatusError(errorMessage(err));
-      } finally {
-        if (!controller.signal.aborted) timer = window.setTimeout(poll, 3000);
-      }
-    }
-    void poll();
-    return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [load]);
-
-  async function train() {
-    setStarting(true);
-    setJobError("");
+  async function activate() {
+    if (!activation) return;
+    setActivating(true);
+    setActivationError("");
     try {
-      setJob((await api.post<TrainingStatus>("/api/models/training")).data);
+      await api.post(`/api/models/${encodeURIComponent(activation.version)}/activate`);
+      setActivation(null);
+      await load();
     } catch (err) {
-      setJobError(errorMessage(err));
+      setActivationError(errorMessage(err));
     } finally {
-      setStarting(false);
+      setActivating(false);
     }
   }
 
@@ -214,33 +179,14 @@ export function ModelsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Thông tin mô hình" description="So sánh các thuật toán trên tập huấn luyện và xem kết quả trên tập kiểm thử." />
-      <section className="card space-y-3">
-        <h2>Huấn luyện Home Credit</h2>
-        <p>Decision Tree · Linear SVM · Mạng nơ-ron nhân tạo (ANN)</p>
-        {job && <p role="status">
-          {trainingStatusLabels[job.status]}
-          {job.status === "running" && ` Đã đánh giá ${formatNumber(job.completed_folds)} lượt kiểm định.`}
-        </p>}
-        {job?.status === "failed" && job.message && user?.role === "ADMIN" && (
-          <details className="text-sm text-muted">
-            <summary className="cursor-pointer">Chi tiết lỗi huấn luyện</summary>
-            <p className="mt-2 whitespace-pre-wrap">{job.message}</p>
-          </details>
-        )}
-        {(jobError || statusError) && <ErrorState message={jobError || statusError} />}
-        {user?.role === "ADMIN" && (
-          job?.enabled
-            ? <button className="btn-primary" disabled={starting || job.status === "running"} onClick={() => void train()}>Bắt đầu huấn luyện</button>
-            : job && <p className="text-sm text-muted">Huấn luyện qua giao diện chưa được bật.</p>
-        )}
-      </section>
+      {user?.role === "ADMIN" && <TrainingPanel onActivated={load} onBusy={setBusy} />}
       {loading ? <Loading label="Đang tải thông tin mô hình…" /> : error ? <ErrorState message={error} retry={load} /> : (
         <>
           {current && test ? (
             <section className="card space-y-5">
               <h2>Mô hình đang phục vụ</h2>
-              <p><strong>{modelLabels[current.algorithm] ?? current.algorithm}</strong> · <span className="text-sm text-muted">{current.version}</span></p>
-              <p>{current.training_dataset} · Ngưỡng phân loại {formatNumber(current.classification_threshold)} · Xác suất {current.probability_calibrated ? "đã hiệu chỉnh trên tập huấn luyện" : "chưa hiệu chỉnh"}.</p>
+              <p><strong>{modelVersionLabel(current.deployment_number, current.algorithm)}</strong> · <span className="text-sm text-muted">Mã mô hình {current.version}</span></p>
+              <p>{current.training_dataset} · Ngưỡng phân loại {formatNumber(current.classification_threshold, 3)} · Xác suất {current.probability_calibrated ? "đã hiệu chỉnh trên tập huấn luyện" : "chưa hiệu chỉnh"}.</p>
               {current.threshold_optimization && <p className="text-sm text-muted">
                 Tiêu chí chọn ngưỡng là {current.threshold_optimization.criterion} trên xác suất ngoài fold đã hiệu chỉnh.
                 F2 ưu tiên phát hiện hồ sơ có khó khăn thanh toán và cân nhắc cả cảnh báo nhầm qua precision.
@@ -292,7 +238,7 @@ export function ModelsPage() {
                 })}
               </dl>
               {test.recall === 0 && <p className="info-note">
-                Ở ngưỡng {formatNumber(current.classification_threshold)}, mô hình bỏ sót toàn bộ hồ sơ thực sự gặp khó khăn thanh toán trong tập kiểm thử.
+                Ở ngưỡng {formatNumber(current.classification_threshold, 3)}, mô hình bỏ sót toàn bộ hồ sơ thực sự gặp khó khăn thanh toán trong tập kiểm thử.
               </p>}
               <DataTable label="Ma trận nhầm lẫn trên tập kiểm thử">
                 <table className="table">
@@ -316,16 +262,31 @@ export function ModelsPage() {
           ) : <EmptyState description="Chưa có phiên bản Home Credit sẵn sàng dự đoán." />}
           <section className="card space-y-4">
             <h2>Lịch sử phiên bản mô hình</h2>
+            {activation && <div className="rounded-lg border border-line p-4 space-y-3" role="group" aria-label="Xác nhận kích hoạt lại">
+              <p>Kích hoạt lại {modelVersionLabel(activation.deployment_number, activation.algorithm)} để dùng cho các lượt dự đoán tiếp theo?</p>
+              <div className="actions">
+                <button type="button" className="btn-primary" disabled={busy || activating} onClick={() => void activate()}>Xác nhận kích hoạt</button>
+                <button type="button" className="btn-secondary" disabled={activating} onClick={() => setActivation(null)}>Hủy</button>
+              </div>
+              {activationError && <ErrorState message={activationError} />}
+            </div>}
             {!data?.models.length ? <EmptyState description="Chưa có phiên bản nào trong lịch sử mô hình." /> : (
               <DataTable label="Lịch sử phiên bản mô hình">
                 <table className="table">
                   <thead><tr>
                     <th scope="col">Tên / Tập dữ liệu</th><th scope="col">Phiên bản</th>
-                    <th scope="col">Thuật toán</th><th scope="col">Trạng thái đã lưu</th>
+                    <th scope="col">Ngưỡng</th><th scope="col">Trạng thái</th>{user?.role === "ADMIN" && <th scope="col">Thao tác</th>}
                   </tr></thead>
                   <tbody>{data.models.map((model) => <tr key={model.id}>
                     <td><p className="font-medium">{model.model_name}</p><p className="text-xs text-muted">{model.training_dataset}</p></td>
-                    <td>{model.version}</td><td>{modelLabels[model.algorithm] ?? model.algorithm}</td><td><span className="badge">{modelStatuses[model.status] ?? model.status}</span></td>
+                    <td><strong>{modelVersionLabel(model.deployment_number, model.algorithm)}</strong>
+                      <p className="text-xs text-muted">Mã mô hình {model.version}</p></td>
+                    <td>{model.classification_threshold == null ? "—" : formatNumber(model.classification_threshold, 3)}</td>
+                    <td><span className="badge">{modelStatuses[model.status] ?? model.status}</span></td>
+                    {user?.role === "ADMIN" && <td>
+                      {model.artifact_available && model.status !== "ACTIVE" && <button type="button" className="text-link"
+                        disabled={busy || activating} onClick={() => { setActivation(model); setActivationError(""); }}>Kích hoạt lại</button>}
+                    </td>}
                   </tr>)}</tbody>
                 </table>
               </DataTable>

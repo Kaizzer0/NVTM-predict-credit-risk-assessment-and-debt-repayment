@@ -14,7 +14,7 @@ import {
 import { useReadRequest } from "../hooks/useReadRequest";
 import type { CreditCase, CasePrediction } from "../creditTypes";
 import { formatNumber, pct } from "../utils/format";
-import { creditLabel, creditValueLabel, homeCreditAmountNote, modelLabels, paymentDifficultyLabel } from "../utils/creditLabels";
+import { creditLabel, creditValueLabel, homeCreditAmountNote, modelVersionLabel, paymentDifficultyLabel } from "../utils/creditLabels";
 export function CreditCaseDetailPage({
   mode = "loans",
 }: {
@@ -79,7 +79,7 @@ export function CreditCaseDetailPage({
         title={record.display_name}
           description={
             record.source_application_id == null
-              ? "Hồ sơ nhập trực tiếp"
+              ? [record.source === "excel_import" ? "Hồ sơ nhập từ Excel hoặc CSV" : "Hồ sơ nhập trực tiếp", record.external_code].filter(Boolean).join(" · ")
               : `Nguồn dữ liệu Home Credit · Mã hồ sơ nguồn: ${record.source_application_id}`
           }
       >
@@ -144,11 +144,11 @@ export function CreditCaseDetailPage({
                 <caption>Lịch sử dự đoán của {record.display_name}</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Thời gian</th>
-                    <th scope="col">Đầu vào</th>
+                    <th scope="col">Thời gian dự đoán</th>
+                    <th scope="col">Phiên bản dữ liệu đầu vào</th>
                     <th scope="col">Xác suất gặp khó khăn thanh toán</th>
                     <th scope="col">Ngưỡng và nhãn đã lưu</th>
-                    <th scope="col">Mô hình</th>
+                    <th scope="col">Phiên bản mô hình</th>
                     <th scope="col">Thao tác</th>
                   </tr>
                 </thead>
@@ -165,7 +165,7 @@ export function CreditCaseDetailPage({
                           "vi-VN",
                         )}
                       </td>
-                      <td>Phiên bản {prediction.input_revision}</td>
+                      <td>Lần {prediction.input_revision}</td>
                       <td className="font-semibold tabular-nums">
                         {pct(prediction.payment_difficulty_probability)}
                       </td>
@@ -174,8 +174,8 @@ export function CreditCaseDetailPage({
                         <p className="mt-1 text-xs text-muted">Ngưỡng {formatNumber(Number(prediction.classification_threshold), 3)}</p>
                       </td>
                       <td>
-                        {modelLabels[prediction.algorithm] ?? prediction.algorithm}
-                        <p className="mt-1 text-xs text-muted">{prediction.model_version}</p>
+                        <strong className="font-medium">{modelVersionLabel(prediction.deployment_number, prediction.algorithm)}</strong>
+                        <p className="mt-1 text-xs text-muted">Mã mô hình {prediction.model_version}</p>
                       </td>
                       <td>
                         <button
@@ -188,7 +188,7 @@ export function CreditCaseDetailPage({
                             setFocusRequest((previous) => previous + 1);
                           }}
                         >
-                          Xem kết quả đã lưu
+                          Xem kết quả #{prediction.id}
                         </button>
                       </td>
                     </tr>

@@ -33,6 +33,7 @@ services:
       CREDIT_SCORE_MAX: ${CREDIT_SCORE_MAX:-850}
       CREDIT_SCORE_RANGE: ${CREDIT_SCORE_RANGE:-550}
       ARTIFACT_DIR: /app/artifacts
+      HOME_CREDIT_DATA_DIR: /datasets/home-credit-default-risk
       ML_TRAINING_TOKEN: ${ML_TRAINING_TOKEN:-}
     ports:
       - "${ML_SERVICE_PORT:-8001}:8001"

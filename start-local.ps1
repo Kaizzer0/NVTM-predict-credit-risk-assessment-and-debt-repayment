@@ -52,8 +52,30 @@ $environment = @{
     SEED_ON_STARTUP = 'true'
     HOME_CREDIT_DATA_DIR = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../home-credit-default-risk'))
 }
+if ($env:HOME_CREDIT_DATA_DIR) {
+    if ([IO.Path]::IsPathRooted($env:HOME_CREDIT_DATA_DIR)) {
+        $environment.HOME_CREDIT_DATA_DIR = $env:HOME_CREDIT_DATA_DIR
+    } else {
+        $environment.HOME_CREDIT_DATA_DIR = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot $env:HOME_CREDIT_DATA_DIR))
+    }
+}
 $previous = @{}
 try {
+    $trainingToken = $env:ML_TRAINING_TOKEN
+    if ([string]::IsNullOrWhiteSpace($trainingToken)) {
+        $tokenPath = Join-Path $runtimeDir 'training-token.local'
+        if (Test-Path -LiteralPath $tokenPath -PathType Leaf) {
+            $trainingToken = [IO.File]::ReadAllText($tokenPath).Trim()
+        }
+        if ([string]::IsNullOrWhiteSpace($trainingToken)) {
+            $tokenBytes = New-Object byte[] 32
+            $random = [Security.Cryptography.RandomNumberGenerator]::Create()
+            try { $random.GetBytes($tokenBytes) } finally { $random.Dispose() }
+            $trainingToken = [Convert]::ToBase64String($tokenBytes)
+            [IO.File]::WriteAllText($tokenPath, $trainingToken)
+        }
+    }
+    $environment.ML_TRAINING_TOKEN = $trainingToken
     if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
         throw 'Missing .venv/Scripts/python.exe. Prepare the project Python environment first.'
     }
@@ -78,9 +100,12 @@ with sqlite3.connect(Path(sys.argv[1]).as_uri() + '?mode=ro', uri=True) as db:
     & $node -e "if (+process.versions.node.split('.')[0] < 20) process.exit(1)"
     if ($LASTEXITCODE -ne 0) { throw 'Use Node.js 20 or later.' }
     if (-not (Test-Path -LiteralPath $vite -PathType Leaf)) { throw 'Missing frontend dependencies. Run npm ci in frontend.' }
-    $manifest = Join-Path $artifacts 'active_model.json'
-    if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { throw "Missing active model manifest at $manifest." }
-    $active = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+    $legacyManifest = Join-Path $artifacts 'active_model.json'
+    $deploymentState = Join-Path $artifacts 'deployment_state.sqlite3'
+    if (-not (Test-Path -LiteralPath $legacyManifest -PathType Leaf) -and
+        -not (Test-Path -LiteralPath $deploymentState -PathType Leaf)) {
+        throw "Chưa có trạng thái mô hình đã kích hoạt tại $artifacts."
+    }
 
     $services = @(
         @{ name = 'ml-service'; port = $MLPort; health = "$mlUrl/health"; dir = 'ml-service'; exe = $python;
@@ -112,6 +137,9 @@ with sqlite3.connect(Path(sys.argv[1]).as_uri() + '?mode=ro', uri=True) as db:
         [Environment]::SetEnvironmentVariable($key, $environment[$key], 'Process')
     }
     foreach ($service in $services) {
+        if ($service.name -eq 'frontend') {
+            [Environment]::SetEnvironmentVariable('ML_TRAINING_TOKEN', $null, 'Process')
+        }
         $record = $managed[$service.name]
         if (-not $record) {
             $launch = @{
@@ -131,7 +159,6 @@ with sqlite3.connect(Path(sys.argv[1]).as_uri() + '?mode=ro', uri=True) as db:
         Wait-LocalService $service $record
     }
     $model = Invoke-RestMethod -Uri "$mlUrl/model/info" -TimeoutSec 5
-    if ($model.version -ne $active.version) { throw 'Serving model version differs from the local manifest.' }
     Write-Host "NVTM ready. Frontend $frontendUrl | Backend $backendUrl | ML $mlUrl ($($model.version))"
 } catch {
     foreach ($record in $started) {

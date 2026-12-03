@@ -1,13 +1,15 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.database import SessionLocal, init_db
-from app.routers import auth, customers, dashboard, loans, models, users, home_credit, credit_cases
+from app.routers import auth, customers, dashboard, loans, models, users, home_credit, credit_cases, credit_case_imports
 from app.seed import seed_if_needed
+from app.services.credit_case_files import MAX_FILE_BYTES
 
 settings = get_settings()
 
@@ -35,6 +37,15 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+@app.middleware("http")
+async def limit_import_size(request: Request, call_next):
+    if request.method == "POST" and request.url.path == "/api/credit-cases/imports/preview":
+        raw_size = request.headers.get("content-length", "")
+        if raw_size.isascii() and raw_size.isdecimal() and len(raw_size) <= 20 and int(raw_size) > MAX_FILE_BYTES + 65536:
+            return JSONResponse(status_code=413, content={"detail": "Dung lượng tệp tối đa 5 MB."})
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -51,6 +62,7 @@ app.include_router(loans.router)
 app.include_router(dashboard.router)
 app.include_router(models.router)
 app.include_router(home_credit.router)
+app.include_router(credit_case_imports.router)
 app.include_router(credit_cases.router)
 
 

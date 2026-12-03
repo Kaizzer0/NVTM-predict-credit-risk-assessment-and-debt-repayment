@@ -9,6 +9,7 @@ interface Summary {
   total_cases: number;
   total_predictions: number;
   assessed_cases: number;
+  source_counts: Record<string, number>;
 }
 export function CreditDashboardPage() {
   const { data, loading, error, run } = useReadRequest<Summary>();
@@ -71,7 +72,7 @@ export function CreditDashboardPage() {
               <p className="text-sm">
                 <span className="font-semibold">Nguồn dữ liệu Home Credit</span>
               </p>
-              <p className="text-sm text-muted">Hồ sơ nguồn được tra cứu bằng mã ẩn danh.</p>
+              <p className="text-sm text-muted">Hồ sơ nguồn được tra cứu bằng mã ẩn danh. Hồ sơ nhập từ Excel hoặc CSV: {formatNumber(data.source_counts?.excel_import ?? 0)}.</p>
               <div className="info-note">
                 Chi tiết hồ sơ hiển thị kết quả thanh toán ghi nhận trong dữ liệu gốc và các lần dự đoán được lưu trên hệ thống.
               </div>

@@ -44,7 +44,7 @@ async (page) => {
     const modelResponse = page.waitForResponse((r) => r.url() === api + "/api/models/current");
     await page.goto(base + "/models");
     const active = await (await modelResponse).json();
-    const table = page.getByRole("table").filter({ hasText: "AP trung bình" });
+    const table = page.getByRole("region", { name: "Kết quả kiểm định chéo qua 5 lượt" }).getByRole("table");
     const names = { DecisionTree: "Decision Tree", LinearSVM: "Linear SVM", ANN: "ANN" };
     for (const [algorithm, name] of Object.entries(names)) {
       const row = table.getByRole("row").filter({ hasText: name });
@@ -62,9 +62,7 @@ async (page) => {
     await page.getByText(metric(active.test_metrics.roc_auc), { exact: true }).first().waitFor();
     await page.getByText("Ma trận nhầm lẫn", { exact: true }).waitFor();
     await page.locator("path.recharts-line-curve").nth(1).waitFor();
-    const training = page.getByRole("button", { name: "Bắt đầu huấn luyện" });
-    const trainingDisabled = page.getByText("Huấn luyện qua giao diện chưa được bật.", { exact: true });
-    await training.or(trainingDisabled).waitFor();
+    await page.getByRole("button", { name: "Bắt đầu huấn luyện", exact: true }).waitFor();
     check(true, "Mô hình đang phục vụ, kết quả kiểm thử, PR/ROC và trạng thái huấn luyện");
     const thresholdComparison = page.getByRole("table").filter({ hasText: "So sánh các ngưỡng trên cùng xác suất kiểm thử" });
     await thresholdComparison.waitFor();
@@ -86,9 +84,10 @@ async (page) => {
     await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
     check(await thresholdComparison.evaluate((table) => {
       const wrapper = table.closest(".table-scroll");
-      return wrapper.scrollWidth > wrapper.clientWidth;
+      return wrapper.getBoundingClientRect().right <= innerWidth
+        && ["auto", "scroll"].includes(getComputedStyle(wrapper).overflowX);
     }),
-      "Trang Mô hình vừa khung điện thoại, bảng cuộn trong vùng riêng");
+      "Trang Mô hình vừa khung điện thoại và bảng có vùng cuộn riêng khi cần");
     await page.setViewportSize(viewport);
 
     await page.goto(base + "/risk-assessment");
@@ -118,7 +117,7 @@ async (page) => {
     check(scored.status() === 201, "Dự đoán và lưu hồ sơ");
     const prediction = await scored.json();
     await page.getByRole("heading", { name: `Kết quả đã lưu #${prediction.id}` }).waitFor();
-    check(prediction.model_version === active.version && prediction.response_json.probability_calibrated, "Kết quả dùng đúng mô hình và xác suất đã hiệu chỉnh");
+    check(prediction.model_version === active.version && prediction.deployment_number === active.deployment_number && prediction.response_json.probability_calibrated, "Kết quả dùng đúng mô hình và xác suất đã hiệu chỉnh");
     const probability = Number(prediction.payment_difficulty_probability);
     const threshold = Number(prediction.classification_threshold);
     const label = prediction.predicted_payment_difficulty ? "Lớp 1" : "Lớp 0";
@@ -133,7 +132,8 @@ async (page) => {
     const saved = page.getByRole("row").filter({ hasText: name });
     await saved.waitFor();
     const savedText = await saved.innerText();
-    check(savedText.includes(active.version) && savedText.includes(label)
+    check(savedText.includes(`Phiên bản ${active.deployment_number}`) && savedText.includes(active.version)
+      && savedText.includes(`Lần ${prediction.input_revision}`) && savedText.includes(label)
       && savedText.includes(thresholdText(threshold)) && savedText.includes(probabilityText(probability)),
     "Lịch sử lưu đúng phiên bản, ngưỡng, nhãn và xác suất");
     await saved.getByRole("button", { name: /Xem kết quả số/ }).click();
