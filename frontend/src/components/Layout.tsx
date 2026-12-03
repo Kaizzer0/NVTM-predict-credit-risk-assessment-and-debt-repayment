@@ -86,7 +86,7 @@ export function Layout() {
           <Outlet />
         </main>
         <footer className="border-t border-line px-4 py-5 text-xs text-muted sm:px-6 lg:px-8">
-          Hệ thống hỗ trợ đánh giá rủi ro tín dụng · Niên luận KTPM
+          
         </footer>
       </div>
       <dialog
