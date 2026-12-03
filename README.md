@@ -84,8 +84,8 @@ Backend tạo tài khoản khi chưa có. Với tài khoản demo cũ dùng đu�
 docker compose up --build
 ```
 
-Để phục vụ một bản đã kích hoạt, đưa `active_model.json` và thư mục `versions/<version>/` vào volume
-`ml_artifacts`. Dịch vụ báo `model_ready: false` khi chưa có artifact hợp lệ. Để huấn luyện từ giao
+Để phục vụ các phiên bản đã kích hoạt, đưa `deployment_state.sqlite3` và thư mục `versions/` vào
+volume `ml_artifacts`. Khi chuyển một bản cũ, có thể khởi động từ `active_model.json` và artifact tương ứng. Dịch vụ báo `model_ready: false` khi chưa có artifact hợp lệ. Để huấn luyện từ giao
 diện trong Docker, cấu hình `HOME_CREDIT_DATA_DIR` trên host và khóa chia sẻ `ML_TRAINING_TOKEN`,
 sau đó chạy `docker compose -f docker-compose.yml -f docker-compose.home-credit.yml up --build`.
 
@@ -110,9 +110,13 @@ Các cổng này cho phép chạy NVTM song song với NLCN. Có thể dùng
 `-BackendPort 8000 -MLPort 8001` nếu cả hai cổng đó đang trống,
 hoặc thêm `-NoBrowser` để khởi động trong terminal.
 
-Script dùng SQLite riêng tại `backend/credit_risk_demo.db` và mô hình đã kích hoạt
-trong `reports/ml-artifacts/active_model.json`. Dữ liệu và mô hình được giữ lại
-qua các lần chạy. Nhật ký dịch vụ nằm ở `reports/local-runtime/`.
+Script dùng SQLite riêng tại `backend/credit_risk_demo.db` và các mô hình trong
+`reports/ml-artifacts/`. Dữ liệu và mô hình được giữ lại
+qua các lần chạy. Nhật ký dịch vụ nằm ở `reports/local-runtime/`. Script truyền chung
+`ML_TRAINING_TOKEN` cho Backend và ML Service. Nếu biến môi trường chưa có, script tạo khóa ngẫu nhiên
+trong `reports/local-runtime/training-token.local`. Thư mục `reports/` được Git bỏ qua.
+Đặt hai tệp `application_train.csv` và `HomeCredit_columns_description.csv` trong thư mục
+`../home-credit-default-risk`, hoặc đặt `$env:HOME_CREDIT_DATA_DIR` trước khi khởi động.
 
 Khi thiết lập trên máy mới, chuẩn bị `.venv` và artifact theo mục 7, chạy
 `npm ci` trong `frontend`, rồi nhập dữ liệu một lần. Từ gốc repo, với CSV ở
@@ -184,24 +188,55 @@ có thể truyền `--application-csv`, `--description-csv`, `--data-dir` hoặc
 lấy từ Training thật. `--mode cv` so sánh CV trên toàn bộ Training. `--mode train` chạy đầy đủ
 với tên phiên bản mới. Mặc định artifact cục bộ nằm trong `reports/ml-artifacts/versions/<version>/`.
 Dùng cùng `ARTIFACT_DIR` cho huấn luyện, kích hoạt và phục vụ nếu đổi đường dẫn.
-Lệnh kích hoạt xác minh pipeline, khóa ngưỡng, metadata và API trước khi cập nhật manifest.
+Lệnh kích hoạt xác minh pipeline, khóa ngưỡng, metadata và API trước khi công bố phiên bản phục vụ.
 ML Service lấy ngưỡng từ metadata của phiên bản đang phục vụ. Nhãn 1 được gán khi xác suất
 đạt hoặc vượt ngưỡng. Từng lần lưu giữ xác suất, nhãn, ngưỡng và phiên bản đã dùng.
 
-Để huấn luyện trong `/models`, đặt cùng một giá trị `ML_TRAINING_TOKEN` cho backend và ML
-Service, cung cấp đường dẫn dữ liệu cho ML Service và dùng tài khoản `ADMIN`.
-Trang hiển thị tiến độ trong phiên dịch vụ, và phiên bản mới tự được nạp sau khi xác minh.
+### Huấn luyện trên giao diện
+
+1. Đăng nhập bằng tài khoản quản trị viên và vào **Mô hình**. Kiểm tra nguồn dữ liệu, số hồ sơ có nhãn và trạng thái **Sẵn sàng**.
+2. Chọn **Bắt đầu huấn luyện**, rồi **Xác nhận huấn luyện**. Trang hiển thị giai đoạn hiện tại, số lượt kiểm định đã hoàn thành và thời gian chạy.
+3. Khi xác minh thành công, ML Service chuyển sang phiên bản mới. Trong khi tác vụ đang chạy hoặc nếu tác vụ thất bại, hệ thống tiếp tục dự đoán bằng mô hình cũ.
+4. Mở **Lịch sử huấn luyện** để xem kết quả từng lượt và người thực hiện. Trong bảng **Lịch sử phiên bản mô hình**, quản trị viên có thể kích hoạt lại một phiên bản còn đủ artifact.
+
+ML Service lưu lịch sử tác vụ trong `training_jobs.sqlite3` bên trong thư mục artifact.
+`deployment_state.sqlite3` ghi phiên bản đang phục vụ và các số đã cấp trong cùng giao dịch.
+Dịch vụ đọc `active_model.json` để khởi động từ artifact cũ.
+Backend đồng bộ sổ phiên bản
+vào `model_registry` khi đọc thông tin triển khai, trạng thái thành công hoặc dự đoán bằng phiên bản mới.
+Giữ cùng bản sao của thư mục artifact và cơ sở dữ liệu khi di chuyển hoặc khôi phục hệ thống.
+
+| Phiên bản | Mã mô hình | Ngưỡng |
+|---|---|---:|
+| 1 | `home-credit-dt-svm-ann-20261121` | 0,500 |
+| 2 | `home-credit-dt-svm-ann-f2-20261203` | 0,063 |
+
+Lần kích hoạt thành công đầu tiên của mỗi artifact mới nhận số tiếp theo. Kích hoạt lại giữ số cũ.
+Huấn luyện lỗi, artifact chưa được kích hoạt, cập nhật hồ sơ và dự đoán không cấp số.
+Lịch sử giữ mã mô hình, xác suất, ngưỡng, nhãn và mã kết quả của lần dự đoán đã lưu.
+Phiên bản dữ liệu đầu vào đếm riêng theo hồ sơ.
 
 Mô hình chỉ nhận sáu trường trong hợp đồng giao diện. Số tiền dùng thang Home Credit gốc.
 Trên 61.503 hồ sơ Test cũ dùng để đối chiếu, ngưỡng 0,5 bỏ sót cả 4.965 hồ sơ lớp 1.
-ANN `(24, 12)` đạt Mean AP 0,136428. Ngưỡng đang triển khai **0,063** được chọn theo F2.
+ANN `(24, 12)` đạt Mean AP 0,136428. Ngưỡng **0,063** của Phiên bản 2 được chọn theo F2.
 Trên Test cũ, ngưỡng này phát hiện 3.725 hồ sơ, bỏ sót 1.240 và cảnh báo nhầm 32.352 hồ sơ lớp 0.
 Ngưỡng F1 0,093 phát hiện 2.160 hồ sơ và cảnh báo nhầm 13.498 hồ sơ.
 Các nhóm thấp, trung bình và cao cần được xác nhận riêng. Xem [báo cáo huấn luyện lại](docs/ml_retraining_report.md).
 
 ---
 
-## 8. Demo 
+## 8. Nhập hồ sơ khách hàng từ Excel
+
+1. Vào **Khách hàng**, chọn **Nhập hồ sơ từ Excel** và [tải tệp mẫu](backend/app/templates/mau-nhap-ho-so.xlsx).
+2. Điền trang **Hồ sơ** theo trang **Hướng dẫn**. Dùng số tiền cùng thang Home Credit. Mã hồ sơ là tùy chọn. Cột thiếu dữ liệu được xử lý theo hợp đồng mô hình.
+3. Chọn hoặc kéo thả tệp `.xlsx` hoặc `.csv` UTF-8, xác nhận thang tiền và chọn **Kiểm tra và xem trước**.
+4. Xem lỗi theo dòng và cột. Có thể tải báo cáo CSV, sửa tệp rồi tải lại. **Xác nhận nhập** lưu các dòng hợp lệ theo lô tối đa 200 hồ sơ. Mỗi tệp tối đa 5 MB và 5.000 hồ sơ.
+5. Danh sách khách hàng ưu tiên các hồ sơ mới nhập. Chọn **Đánh giá hồ sơ vừa nhập** hoặc tìm theo tên/mã. Dự đoán dùng phiên bản đang phục vụ.
+
+Hồ sơ bổ sung không có nhãn tham chiếu. Luồng nhập lưu riêng trong cơ sở dữ liệu nghiệp vụ
+và giữ nguyên cả CSV gốc lẫn tập huấn luyện. [Sơ đồ quy trình](docs/sequence.md).
+
+## 9. Demo
 
 1. **Đăng nhập:** Mở `http://localhost:5173` khi chạy local hoặc `http://localhost:3000` khi chạy Docker, đăng nhập bằng `officer@credit-risk.com` / `Officer@123456`.
 2. **Dashboard:** Xem số hồ sơ và số kết quả đã lưu.

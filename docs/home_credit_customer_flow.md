@@ -2,7 +2,13 @@
 
 Các số liệu và kết quả dự đoán mẫu bên dưới thuộc bản v1. Xem [báo cáo huấn luyện lại](ml_retraining_report.md) để đối chiếu phiên bản hiện hành.
 
-## Trạng thái đã thực hiện trên Docker
+## Nhập hồ sơ mới trên giao diện
+
+Tab **Khách hàng** có **Nhập hồ sơ từ Excel**. Luồng này dùng tệp mẫu tiếng Việt và lưu hồ sơ
+nghiệp vụ có thể đưa vào dự đoán ngay. Xem [hướng dẫn nhập trong README](../README.md#8-nhập-hồ-sơ-khách-hàng-từ-excel)
+và [sơ đồ quy trình](sequence.md#nhập-hồ-sơ-excel-hoặc-csv).
+
+## Trạng thái đã thực hiện trên Docker (bản v1)
 
 - Đã import **307511** dòng thật từ `application_train.csv`, SHA256
   `52e96b895b1112e1c853f670e58372719c8441c5ed1c57ac2f7fad559d784f5f`.
